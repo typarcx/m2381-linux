@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/input/meizu,cs_press_m68.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Meizu CS M68 Force-Touch Sensor
+
+maintainers:
+  - linux-input@vger.kernel.org
+
+description:
+  The Meizu CS M68 reports force-touch key transitions on its interrupt GPIO
+  and pressure samples over I2C. The driver uses firmware already installed
+  on the sensor; updating that firmware is not supported.
+
+properties:
+  compatible:
+    const: meizu,cs_press_m68
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  irq-gpios:
+    maxItems: 1
+
+  enable-gpios:
+    maxItems: 1
+
+  vdd-2v8-supply: true
+
+  pinctrl-names:
+    const: default
+
+  pinctrl-0:
+    maxItems: 1
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - irq-gpios
+  - enable-gpios
+  - vdd-2v8-supply
+  - pinctrl-names
+  - pinctrl-0
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+    #include <dt-bindings/interrupt-controller/irq.h>
+
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        force-touch@72 {
+            compatible = "meizu,cs_press_m68";
+            reg = <0x72>;
+            interrupt-parent = <&tlmm>;
+            interrupts = <89 IRQ_TYPE_EDGE_BOTH>;
+            irq-gpios = <&tlmm 89 GPIO_ACTIVE_LOW>;
+            enable-gpios = <&tlmm 97 GPIO_ACTIVE_HIGH>;
+            vdd-2v8-supply = <&vreg_bob1>;
+            pinctrl-names = "default";
+            pinctrl-0 = <&cs_press_irq_default>;
+        };
+    };
