@@ -37,8 +37,11 @@
 	 * /chosen/bootargs copied from the proven 2026-12-18 bring-up DTB
 	 * (OEM bootargs set).  clk_ignore_unused/pd_ignore_unused/
 	 * regulator_ignore_unused and fw_devlink.strict=1 are required for
-	 * mainline display/UFS/USB probe on this board; console=ttyGS0 gives
-	 * the built-in g_serial USB console early output.
+	 * mainline display/UFS/USB probe on this board.  console=ttyGS0 keeps
+	 * the g_serial USB console for kernel log capture, but tty0 must stay
+	 * last so /dev/console (systemd's console output) does not point at the
+	 * gadget serial tty: writes to ttyGS0 block as soon as the host-side
+	 * COM port is not being drained, which stalls PID1 for minutes at boot.
 	 *
 	 * root=PARTUUID=@ROOT_PARTUUID@ is a build-time placeholder replaced by
 	 * build.sh with the GPT partition GUID of the userdata partition.  That
@@ -49,7 +52,7 @@
 	 * PARTUUID=).
 	 */
 	chosen {
-		bootargs = "console=ttyMSM0,115200n8 loglevel=5 kpti=0 log_buf_len=512K kernel.panic_on_rcu_stall=1 service_locator.enable=1 msm_rtb.filter=0x237 rcupdate.rcu_expedited=1 rcu_nocbs=0-7 ftrace_dump_on_oops swiotlb=noforce loop.max_part=7 fw_devlink.strict=1 allow_mismatched_32bit_el0 cpufreq.default_governor=performance printk.console_no_auto_verbose=1 kasan=off sysctl.kernel.sched_pelt_multiplier=4 can.stats_timer=0 pcie_ports=compat irqaffinity=0-2 disable_dma32=on no-steal-acc cgroup.memory=nokmem,nosocket  clk_ignore_unused pd_ignore_unused regulator_ignore_unused root=PARTUUID=@ROOT_PARTUUID@ rootfstype=ext4 rootflags=rw rootwait console=tty0 console=ttyGS0,115200";
+		bootargs = "console=ttyMSM0,115200n8 loglevel=5 kpti=0 log_buf_len=512K kernel.panic_on_rcu_stall=1 service_locator.enable=1 msm_rtb.filter=0x237 rcupdate.rcu_expedited=1 rcu_nocbs=0-7 ftrace_dump_on_oops swiotlb=noforce loop.max_part=7 fw_devlink.strict=1 allow_mismatched_32bit_el0 cpufreq.default_governor=performance printk.console_no_auto_verbose=1 kasan=off sysctl.kernel.sched_pelt_multiplier=4 can.stats_timer=0 pcie_ports=compat irqaffinity=0-2 disable_dma32=on no-steal-acc cgroup.memory=nokmem,nosocket  clk_ignore_unused pd_ignore_unused regulator_ignore_unused root=PARTUUID=@ROOT_PARTUUID@ rootfstype=ext4 rootflags=rw rootwait console=ttyGS0,115200 console=tty0";
 		stdout-path = "/soc@0/geniqup@ac0000/serial@a9c000";
 	};
 
