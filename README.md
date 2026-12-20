@@ -10,7 +10,7 @@ Linux kernel source tree for **Meizu 20 (m2381)** — Qualcomm SM8550 (kalama).
 | 设备 | Meizu 20 (`m2381`) |
 | SoC | Qualcomm SM8550 / kalama |
 | 内核版本 | `7.3.0` (`v7.3.0_rc6-r184-4-g143ba7858f82`) |
-| 设备树 | `arch/arm64/boot/dts/qcom/sm8550-meizu-20.dts` |
+| 设备树 | `arch/arm64/boot/dts/qcom/sm8550-meizu-m2381.dts` |
 | 默认配置 | `.config`（本地持有，未入库） |
 | 构建 | `ARCH=arm64 LLVM=1` (LLVM/clang + Kbuild) |
 | 许可证 | GPL-2.0（按各文件 SPDX 标头） |
@@ -21,7 +21,7 @@ Linux kernel source tree for **Meizu 20 (m2381)** — Qualcomm SM8550 (kalama).
 
 树内相对主线基线的设备相关代码主要集中在：
 
-- **设备树**：`arch/arm64/boot/dts/qcom/sm8550-meizu-20.dts`（板型 ID、内存、
+- **设备树**：`arch/arm64/boot/dts/qcom/sm8550-meizu-m2381.dts`（板型 ID、内存、
   显示、UFS、 regulator、相机、音频、触控等节点）
 - **显示**：`drm/panel` 下的 `boe-meizu20` 面板驱动（60/90/120/144 Hz、
   DSI HS 1094 Mbps/lane、背光与冷启动修复）
@@ -44,7 +44,7 @@ make ARCH=arm64 LLVM=1 DTC_FLAGS=-@ olddefconfig
 
 # 编译内核镜像、设备树与模块
 make -j"$(nproc)" ARCH=arm64 LLVM=1 DTC_FLAGS=-@ \
-    Image qcom/sm8550-meizu-20.dtb modules
+    Image qcom/sm8550-meizu-m2381.dtb modules
 
 # 导出模块（供 rootfs 打包或安装）
 make ARCH=arm64 LLVM=1 INSTALL_MOD_PATH=/path/to/rootfs modules_install
@@ -55,7 +55,7 @@ make ARCH=arm64 LLVM=1 INSTALL_MOD_PATH=/path/to/rootfs modules_install
 | 产物 | 路径 |
 |---|---|
 | 内核镜像 | `arch/arm64/boot/Image` |
-| 设备树 | `arch/arm64/boot/dts/qcom/sm8550-meizu-20.dtb` |
+| 设备树 | `arch/arm64/boot/dts/qcom/sm8550-meizu-m2381.dtb` |
 | 内核模块 | `INSTALL_MOD_PATH` 指定的 `lib/modules/<release>/` |
 
 ### 关于 `DTC_FLAGS=-@`
@@ -72,7 +72,7 @@ DTB 应用 DT overlay，要求基础 DTB 提供该符号表以解析 overlay 的
 ## 仓库内容
 
 ```text
-arch/arm64/boot/dts/qcom/sm8550-meizu-20.dts   # 设备主 DTS
+arch/arm64/boot/dts/qcom/sm8550-meizu-m2381.dts   # 设备主 DTS
 drivers/                                        # 主线驱动及设备专属驱动/修复
 README                                          # Linux 内核官方说明
 Documentation/                                  # 上游内核文档
