@@ -1078,6 +1078,7 @@
 		interrupts = <89 IRQ_TYPE_EDGE_BOTH>;
 		irq-gpios = <&tlmm 89 GPIO_ACTIVE_LOW>;
 		enable-gpios = <&tlmm 97 GPIO_ACTIVE_HIGH>;
+		panel = <&display_panel>;
 
 		pinctrl-names = "default";
 		pinctrl-0 = <&cs_press_irq_default>;
