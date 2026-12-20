@@ -1147,7 +1147,14 @@
 	qcom,vccq-parent-max-microamp = <210000>;
 	qcom,vddp-ref-clk-supply = <&vreg_l3g_1p2>;
 	qcom,vddp-ref-clk-max-microamp = <100>;
-	qcom,vccq-lpm-uV = <1180000>;
+	/*
+	 * PM8550 LDO1 (vreg_l1g_1p2) only offers 8 mV steps starting at 320 mV;
+	 * 1180000 uV is not representable and regulator_set_voltage() returns
+	 * -EINVAL.  ufs_qcom_suspend() then aborts after the UFS device has
+	 * already been put to sleep, wedging all later disk I/O.  Use the
+	 * nearest valid step instead.
+	 */
+	qcom,vccq-lpm-uV = <1184000>;
 
 	status = "okay";
 };
