@@ -1067,7 +1067,7 @@
 };
 
 &i2c_hub_4 {
-	clock-frequency = <1000000>;
+	clock-frequency = <100000>;
 	status = "okay";
 
 	input@72 {
