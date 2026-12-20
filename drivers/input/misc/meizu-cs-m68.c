@@ -82,6 +82,17 @@ static int meizu_cs_m68_hw_init(struct meizu_cs_m68 *press)
 	return 0;
 }
 
+static int meizu_cs_m68_power_cycle_and_init(struct meizu_cs_m68 *press)
+{
+	gpiod_set_value_cansleep(press->enable_gpio, 0);
+	msleep(100);
+	gpiod_set_value_cansleep(press->enable_gpio, 1);
+	msleep(100);
+	msleep(50);
+
+	return meizu_cs_m68_hw_init(press);
+}
+
 static void meizu_cs_m68_cancel_work(void *data)
 {
 	struct meizu_cs_m68 *press = data;
@@ -199,8 +210,7 @@ static int meizu_cs_m68_set_panel_power_locked(
 		press->irq_enabled = false;
 	}
 
-	gpiod_set_value_cansleep(press->enable_gpio, 1);
-	ret = meizu_cs_m68_hw_init(press);
+	ret = meizu_cs_m68_power_cycle_and_init(press);
 	if (ret)
 		goto err_power_off;
 
@@ -345,7 +355,7 @@ static int meizu_cs_m68_probe(struct i2c_client *client)
 		return ret;
 
 	msleep(40);
-	ret = meizu_cs_m68_hw_init(press);
+	ret = meizu_cs_m68_power_cycle_and_init(press);
 	if (ret)
 		return dev_err_probe(dev, ret,
 				     "failed to initialize force-touch sensor\n");
