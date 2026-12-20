@@ -607,6 +607,7 @@ static int graph_callback(const struct gpr_resp_pkt *data, void *priv, int op)
 		phys = graph->rx_data.buf[token].phys;
 		mutex_unlock(&graph->lock);
 		/* token numbering starts at 0 */
+		dev_info(dev, "WR done token=%d status=0x%x\n", token, done->status);
 		atomic_set(&graph->rx_data.hw_ptr, token + 1);
 		if (lower_32_bits(phys) == done->buf_addr_lsw &&
 		    upper_32_bits(phys) == done->buf_addr_msw) {

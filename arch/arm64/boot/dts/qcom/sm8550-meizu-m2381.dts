@@ -1091,9 +1091,6 @@
 };
 
 &i2c4 {
-	/* GPI DMA aborts transactions on this QUP wrapper; use FIFO/interrupt mode. */
-	/delete-property/ dmas;
-	/delete-property/ dma-names;
 	clock-frequency = <400000>;
 	status = "okay";
 

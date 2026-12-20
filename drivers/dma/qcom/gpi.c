@@ -1051,7 +1051,9 @@ static void gpi_process_xfer_compl_event(struct gchan *gchan,
 	}
 
 	if (compl_event->code == MSM_GPI_TCE_UNEXP_ERR) {
-		dev_err(gpii->gpi_dev->dev, "Error in Transaction\n");
+		dev_err(gpii->gpi_dev->dev, "Error in Transaction: code=%u status=0x%04x chid=%u len=%u\n",
+			compl_event->code, compl_event->status,
+			compl_event->chid, compl_event->length);
 		result.result = DMA_TRANS_ABORTED;
 	} else {
 		dev_dbg(gpii->gpi_dev->dev, "Transaction Success\n");

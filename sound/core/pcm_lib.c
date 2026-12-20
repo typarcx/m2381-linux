@@ -178,6 +178,15 @@ void __snd_pcm_xrun(struct snd_pcm_substream *substream)
 		runtime->status->tstamp.tv_nsec = tstamp.tv_nsec;
 	}
 	snd_pcm_stop(substream, SNDRV_PCM_STATE_XRUN);
+	pr_info("m2381-xrun card%d pcm%d%c state=%d hw=%lu appl=%lu stop=%lu buf=%lu period=%lu\n",
+		substream->pcm->card->number, substream->pcm->device,
+		substream->stream ? 'c' : 'p',
+		runtime->status->state,
+		(unsigned long)runtime->status->hw_ptr,
+		(unsigned long)runtime->control->appl_ptr,
+		(unsigned long)runtime->stop_threshold,
+		(unsigned long)runtime->buffer_size,
+		(unsigned long)runtime->period_size);
 	if (xrun_debug(substream, XRUN_DEBUG_BASIC)) {
 		char name[16];
 		snd_pcm_debug_name(substream, name, sizeof(name));
