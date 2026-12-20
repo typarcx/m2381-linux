@@ -664,24 +664,38 @@ static int boe_b5011a05_enable(struct drm_panel *panel)
 	struct boe_b5011a05 *ctx = to_boe_b5011a05(panel);
 	struct device *dev = &ctx->dsi->dev;
 	u8 power_mode = 0;
+	unsigned int i;
 	int ret;
 
 	ret = boe_b5011a05_enable_once(ctx);
 	if (ret)
 		return ret;
 
+	/* Cold-enable sanity check (OEM status read 0x0A == 0x9c in LP).
+	 * Right after enable, LP DCS reads can race the DPU's first
+	 * command-mode transfer and come back unanswered (-ENODATA); retry
+	 * briefly before declaring the session bad.  A spurious recovery
+	 * replays the init table on a still-powered DDIC (unprepare() and
+	 * prepare() skip the rail cycle while recovery_in_progress is set),
+	 * which loses its demura/OTP compensation and leaves smeared text.
+	 */
+	for (i = 0; i < 10; i++) {
+		ret = boe_b5011a05_read_status(ctx, &power_mode);
+		if (boe_b5011a05_status_valid(ret, power_mode))
+			break;
+		if (i < 9)
+			msleep(20);
+	}
+
 	/* The cold power-cycle resets the DDIC brightness latch to dark while
-	 * the backlight core's cached state is unchanged; restore it. */
+	 * the backlight core's cached state is unchanged; restore it once the
+	 * link has settled.
+	 */
 	if (ctx->panel.backlight) {
 		ctx->bl_retries = 0;
 		backlight_update_status(ctx->panel.backlight);
 	}
 
-	/* Cold-enable sanity check (OEM status read 0x0A == 0x9c in LP).  The
-	 * first pass after a panel reset is never answered by the DDIC
-	 * (-ENODATA); the recovery cycle and its second full pass are what
-	 * actually establishes the working session (old-chain r6/r7 evidence). */
-	ret = boe_b5011a05_read_status(ctx, &power_mode);
 	if (!ctx->recovery_scheduled &&
 	    !boe_b5011a05_status_valid(ret, power_mode)) {
 		ctx->recovery_scheduled = true;
