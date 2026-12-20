@@ -227,13 +227,6 @@
 					};
 				};
 
-				port@2 {
-					reg = <2>;
-
-					pmic_glink_sbu: endpoint {
-						remote-endpoint = <&fsa4480_sbu_mux>;
-					};
-				};
 			};
 		};
 
@@ -999,13 +992,6 @@
 };
 
 &tlmm {
-	usb3phy_portselect_default: usb3phy-portselect-default-state {
-		pins = "gpio11";
-		function = "usb_phy";
-		drive-strength = <2>;
-		bias-pull-down;
-	};
-
 	qupv3_hub_i2c2_sleep: qupv3-hub-i2c2-sleep-state {
 		pins = "gpio20", "gpio21";
 		function = "gpio";
@@ -1341,21 +1327,6 @@
 		};
 	};
 
-	typec-mux@42 {
-		compatible = "fcs,fsa4480";
-		reg = <0x42>;
-
-		vcc-supply = <&vreg_bob1>;
-
-		mode-switch;
-		orientation-switch;
-
-		port {
-			fsa4480_sbu_mux: endpoint {
-				remote-endpoint = <&pmic_glink_sbu>;
-			};
-		};
-	};
 };
 
 &i2c_hub_3 {
@@ -2140,42 +2111,5 @@
  * Gunyah Resource Manager (hyp_a.img) resolves the "arch_timer" symbol from
  * /__symbols__ at runtime.  The kernel DTB no longer exports it; the self-made
  * DTBO injects arch_timer = "/timer" into /__symbols__ while ABL applies the
- * overlay.  The pinctrl sleep states / USB3 PHY port-select properties below
- * stay because the board needs them.
+ * overlay.
  */
-&usb_dp_qmpphy {
-	pinctrl-names = "default";
-	pinctrl-0 = <&usb3phy_portselect_default>;
-};
-&i2c0 {
-	pinctrl-names = "default", "sleep";
-	pinctrl-1 = <&qupv3_se0_i2c_sleep>;
-};
-&i2c4 {
-	pinctrl-names = "default", "sleep";
-	pinctrl-1 = <&qupv3_se4_i2c_sleep>;
-};
-&i2c10 {
-	pinctrl-names = "default", "sleep";
-	pinctrl-1 = <&qupv3_se10_i2c_sleep>;
-};
-&uart7 {
-	pinctrl-names = "default", "sleep";
-	pinctrl-1 = <&qupv3_se7_2uart_sleep>;
-};
-&i2c_hub_2 {
-	pinctrl-names = "default", "sleep";
-	pinctrl-1 = <&qupv3_hub_i2c2_sleep>;
-};
-&i2c_hub_3 {
-	pinctrl-names = "default", "sleep";
-	pinctrl-1 = <&qupv3_hub_i2c3_sleep>;
-};
-&i2c_hub_4 {
-	pinctrl-names = "default", "sleep";
-	pinctrl-1 = <&qupv3_hub_i2c4_sleep>;
-};
-&i2c_hub_5 {
-	pinctrl-names = "default", "sleep";
-	pinctrl-1 = <&qupv3_hub_i2c5_sleep>;
-};

@@ -225,14 +225,18 @@ static int goodix_berlin_dev_confirm(struct goodix_berlin_core *cd)
 		error = regmap_raw_write(cd->regmap,
 					 GOODIX_BERLIN_BOOTOPTION_ADDR,
 					 tx_buf, sizeof(tx_buf));
-		if (error)
+		if (error) {
+			dev_err(cd->dev, "dev confirm write failed: %d\n", error);
 			return error;
+		}
 
 		error = regmap_raw_read(cd->regmap,
 					GOODIX_BERLIN_BOOTOPTION_ADDR,
 					rx_buf, sizeof(rx_buf));
-		if (error)
+		if (error) {
+			dev_err(cd->dev, "dev confirm read failed: %d\n", error);
 			return error;
+		}
 
 		if (!memcmp(tx_buf, rx_buf, sizeof(tx_buf)))
 			return 0;
