@@ -24,7 +24,7 @@
 
 	qcom,msm-id = <0x207 0x20000>;
 	qcom,board-id = <0 0>;
-	meizu,board-id = <0 0>;
+	meizu,board-id = <1 15>;
 	meizu,chip-version = "Kalama v2 SoC";
 
 	aliases {
@@ -34,16 +34,22 @@
 	};
 
 	/*
-	 * The kernel parses this /chosen/bootargs.  Keep root= in sync with
-	 * ROOT_PARTUUID in build/build.sh and the vendor_boot bootconfig: the
-	 * PARTUUID below is the userdata unique GUID from the OEM GPT
-	 * (原厂/gpt_main0.bin) and never changes across rootfs rebuilds.
-	 * Never hardcode a filesystem UUID here: early_lookup_bdev() rejects
-	 * root=UUID=, and rootwait/panic then leaves the kernel stuck on the
-	 * bootloader splash (or panics with panic_timeout=0).
+	 * /chosen/bootargs copied from the proven 2026-12-18 bring-up DTB
+	 * (OEM bootargs set).  clk_ignore_unused/pd_ignore_unused/
+	 * regulator_ignore_unused and fw_devlink.strict=1 are required for
+	 * mainline display/UFS/USB probe on this board; console=ttyGS0 gives
+	 * the built-in g_serial USB console early output.
+	 *
+	 * root=PARTUUID=@ROOT_PARTUUID@ is a build-time placeholder replaced by
+	 * build.sh with the GPT partition GUID of the userdata partition.  That
+	 * GUID is fixed by the OEM GPT and does not depend on rootfs contents,
+	 * so the boot images stay valid across rootfs/module/firmware updates
+	 * (the ext4 UUID is only an image identity and is not used to boot).
+	 * init_boot /init resolves root itself (init.c supports both UUID= and
+	 * PARTUUID=).
 	 */
 	chosen {
-		bootargs = "console=ttyMSM0,115200n8 console=ttyGS0,115200n8 earlycon loglevel=7 ignore_loglevel root=PARTUUID=2ecf7789-537d-16df-f8f0-dbba2d080798 rootfstype=ext4 rootflags=rw rootwait console=tty0";
+		bootargs = "console=ttyMSM0,115200n8 loglevel=5 kpti=0 log_buf_len=512K kernel.panic_on_rcu_stall=1 service_locator.enable=1 msm_rtb.filter=0x237 rcupdate.rcu_expedited=1 rcu_nocbs=0-7 ftrace_dump_on_oops swiotlb=noforce loop.max_part=7 fw_devlink.strict=1 allow_mismatched_32bit_el0 cpufreq.default_governor=performance printk.console_no_auto_verbose=1 kasan=off sysctl.kernel.sched_pelt_multiplier=4 can.stats_timer=0 pcie_ports=compat irqaffinity=0-2 disable_dma32=on no-steal-acc cgroup.memory=nokmem,nosocket  clk_ignore_unused pd_ignore_unused regulator_ignore_unused root=PARTUUID=@ROOT_PARTUUID@ rootfstype=ext4 rootflags=rw rootwait console=tty0 console=ttyGS0,115200";
 		stdout-path = "/soc@0/geniqup@ac0000/serial@a9c000";
 	};
 
@@ -218,8 +224,18 @@
 					};
 				};
 
+				port@2 {
+					reg = <2>;
+
+					pmic_glink_sbu: endpoint {
+						remote-endpoint = <&fsa4480_sbu_mux>;
+					};
+				};
 			};
 		};
+
+
+
 	};
 
 	vph_pwr: regulator-vph-pwr {
@@ -300,6 +316,16 @@
 			alignment = <0x0 0x400000>;
 			size = <0x0 0xc00000>;
 		};
+
+		linux,cma {
+			compatible = "shared-dma-pool";
+			alloc-ranges = <0x0 0x0 0x0 0xffffffff>;
+			reusable;
+			alignment = <0x0 0x400000>;
+			size = <0x0 0x2000000>;
+			linux,cma-default;
+		};
+
 	};
 
 	sound {
@@ -518,6 +544,10 @@
 			regulator-max-microvolt = <2504000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
+
+
+
+
 	};
 
 	regulators-1 {
@@ -745,6 +775,7 @@
 			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
 						   RPMH_REGULATOR_MODE_HPM>;
 		};
+
 	};
 
 	regulators-6 {
@@ -799,6 +830,7 @@
 			regulator-max-microvolt = <2904000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
+
 	};
 
 	regulators-7 {
@@ -863,6 +895,11 @@
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 	};
+
+
+
+
+
 };
 
 &xo_board {
@@ -959,6 +996,67 @@
 };
 
 &tlmm {
+	usb3phy_portselect_default: usb3phy-portselect-default-state {
+		pins = "gpio11";
+		function = "usb_phy";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	qupv3_hub_i2c2_sleep: qupv3-hub-i2c2-sleep-state {
+		pins = "gpio20", "gpio21";
+		function = "gpio";
+		drive-strength = <2>;
+	};
+
+	qupv3_hub_i2c3_sleep: qupv3-hub-i2c3-sleep-state {
+		pins = "gpio22", "gpio23";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	qupv3_hub_i2c4_sleep: qupv3-hub-i2c4-sleep-state {
+		pins = "gpio4", "gpio5";
+		function = "gpio";
+		drive-strength = <2>;
+	};
+
+	qupv3_hub_i2c5_sleep: qupv3-hub-i2c5-sleep-state {
+		pins = "gpio6", "gpio7";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	qupv3_se0_i2c_sleep: qupv3-se0-i2c-sleep-state {
+		pins = "gpio28", "gpio29";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	qupv3_se10_i2c_sleep: qupv3-se10-i2c-sleep-state {
+		pins = "gpio64", "gpio65";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	qupv3_se4_i2c_sleep: qupv3-se4-i2c-sleep-state {
+		pins = "gpio44", "gpio45";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	qupv3_se7_2uart_sleep: qupv3-se7-2uart-sleep-state {
+		pins = "gpio26", "gpio27";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
 	cs_press_irq_default: cs-press-irq-default-state {
 		pins = "gpio89";
 		function = "gpio";
@@ -1062,7 +1160,9 @@
 
 &usb_1 {
 
-	dr_mode = "otg";
+	/* Host has no Type-C role provider in mainline; force gadget role
+	 * (the proven 2026-12-18 log shows dwc3_qcom probed with dr_mode=2). */
+	dr_mode = "peripheral";
 	usb-psy-name = "qcom-battmgr-usb";
 
 	status = "okay";
@@ -1230,6 +1330,21 @@
 		};
 	};
 
+	typec-mux@42 {
+		compatible = "fcs,fsa4480";
+		reg = <0x42>;
+
+		vcc-supply = <&vreg_bob1>;
+
+		mode-switch;
+		orientation-switch;
+
+		port {
+			fsa4480_sbu_mux: endpoint {
+				remote-endpoint = <&pmic_glink_sbu>;
+			};
+		};
+	};
 };
 
 &i2c_hub_3 {
@@ -1388,6 +1503,9 @@
 		compatible = "samsung,s5k3p9sx";
 		reg = <0x2d>;
 
+		/* driver Oopses (regulator NULL deref) in mainline probe */
+		status = "disabled";
+
 		orientation = <1>;
 		rotation = <270>;
 
@@ -1463,6 +1581,9 @@
 		compatible = "samsung,s5k5e9yx04";
 		reg = <0x10>;
 
+		/* driver Oopses (regulator NULL deref) in mainline probe */
+		status = "disabled";
+
 		orientation = <1>;
 		rotation = <270>;
 
@@ -1499,6 +1620,9 @@
 		compatible = "samsung,s5kgd2sp03";
 		reg = <0x10>;
 
+		/* driver Oopses (regulator NULL deref) in mainline probe */
+		status = "disabled";
+
 		reset-gpios = <&tlmm 120 GPIO_ACTIVE_LOW>;
 
 		pinctrl-names = "default", "sleep";
@@ -1531,6 +1655,9 @@
 	s5kgn5sp: camera-sensor@3d {
 		compatible = "samsung,s5kgn5sp";
 		reg = <0x3d>;
+
+		/* driver Oopses (regulator NULL deref) in mainline probe */
+		status = "disabled";
 
 		orientation = <1>;
 		rotation = <270>;
@@ -1901,6 +2028,46 @@
 		drive-strength = <8>;
 		bias-pull-down;
 	};
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 };
 
 &pm8550_gpios {
@@ -1950,9 +2117,54 @@
 	};
 };
 
+
 &{/soc@0} {
 	/* ABL UpdateDeviceTree() looks up /soc/disp_rdump_region and expects 8-byte reg */
 	disp_rdump_region@b8000000 {
 		reg = <0xb8000000 0x800000>;
 	};
+};
+
+/*
+ * Gunyah Resource Manager (hyp_a.img) resolves the "arch_timer" symbol from
+ * /__symbols__ at runtime.  The kernel DTB no longer exports it; the self-made
+ * DTBO injects arch_timer = "/timer" into /__symbols__ while ABL applies the
+ * overlay.  The pinctrl sleep states / USB3 PHY port-select properties below
+ * stay because the board needs them.
+ */
+&usb_dp_qmpphy {
+	pinctrl-names = "default";
+	pinctrl-0 = <&usb3phy_portselect_default>;
+};
+&i2c0 {
+	pinctrl-names = "default", "sleep";
+	pinctrl-1 = <&qupv3_se0_i2c_sleep>;
+};
+&i2c4 {
+	pinctrl-names = "default", "sleep";
+	pinctrl-1 = <&qupv3_se4_i2c_sleep>;
+};
+&i2c10 {
+	pinctrl-names = "default", "sleep";
+	pinctrl-1 = <&qupv3_se10_i2c_sleep>;
+};
+&uart7 {
+	pinctrl-names = "default", "sleep";
+	pinctrl-1 = <&qupv3_se7_2uart_sleep>;
+};
+&i2c_hub_2 {
+	pinctrl-names = "default", "sleep";
+	pinctrl-1 = <&qupv3_hub_i2c2_sleep>;
+};
+&i2c_hub_3 {
+	pinctrl-names = "default", "sleep";
+	pinctrl-1 = <&qupv3_hub_i2c3_sleep>;
+};
+&i2c_hub_4 {
+	pinctrl-names = "default", "sleep";
+	pinctrl-1 = <&qupv3_hub_i2c4_sleep>;
+};
+&i2c_hub_5 {
+	pinctrl-names = "default", "sleep";
+	pinctrl-1 = <&qupv3_hub_i2c5_sleep>;
 };

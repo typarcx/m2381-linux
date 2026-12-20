@@ -89,6 +89,8 @@ struct boe_meizu20 {
 	bool recovery_scheduled;
 	bool keep_rails;
 	bool panel_enabled;
+	struct delayed_work bl_work;
+	unsigned int bl_retries;
 
 	/* ---- r22 diagnostics (experiment round, do not ship) ---- */
 	struct dentry *debugfs;
@@ -192,8 +194,29 @@ static inline struct boe_meizu20 *to_boe_meizu20(struct drm_panel *panel)
 
 static int boe_meizu20_power_on(struct boe_meizu20 *ctx)
 {
+	bool was_on = false;
 	int i;
 	int ret;
+
+	/*
+	 * Always start from a truly cold panel.  The rails are marked
+	 * regulator-boot-on, so after a warm reset (or a bootloader splash)
+	 * they may still be powered and the DDIC keeps its demura/OTP
+	 * compensation state, which shows up as the fixed-position mosaic
+	 * on white content.  Take a consumer reference and drop it to cut
+	 * the rails, let them discharge, then run the stock VDDIO->VDD->VCI
+	 * ramp below.  A normal prepare (rails already off) skips this.
+	 */
+	for (i = 0; i < ARRAY_SIZE(boe_meizu20_supplies); i++) {
+		if (regulator_is_enabled(ctx->supplies[i].consumer) > 0) {
+			if (!regulator_enable(ctx->supplies[i].consumer)) {
+				regulator_disable(ctx->supplies[i].consumer);
+				was_on = true;
+			}
+		}
+	}
+	if (was_on)
+		msleep(30);
 
 	for (i = 0; i < ARRAY_SIZE(boe_meizu20_supplies); i++) {
 		ret = regulator_set_load(ctx->supplies[i].consumer,
@@ -266,8 +289,10 @@ static void boe_meizu20_recovery_work(struct work_struct *work)
 	struct drm_device *drm;
 	int ret;
 
-	if (!connector)
+	if (!connector) {
+		WRITE_ONCE(ctx->recovery_scheduled, false);
 		return;
+	}
 
 	drm = connector->dev;
 	DRM_MODESET_LOCK_ALL_BEGIN(drm, acquire_ctx, 0, ret);
@@ -290,12 +315,19 @@ stop_recovery:
 	}
 
 	DRM_MODESET_LOCK_ALL_END(drm, acquire_ctx, ret);
+	WRITE_ONCE(ctx->recovery_scheduled, false);
 
 	if (ret)
 		dev_err(&ctx->dsi->dev, "failed to restart display after cold enable: %d\n",
 			ret);
 	else
 		dev_info(&ctx->dsi->dev, "restarted display after failed cold enable\n");
+
+	/* Re-apply the cached brightness once the replay has settled. */
+	if (READ_ONCE(ctx->panel_enabled) && ctx->panel.backlight) {
+		ctx->bl_retries = 0;
+		schedule_delayed_work(&ctx->bl_work, msecs_to_jiffies(50));
+	}
 }
 
 /*
@@ -1230,8 +1262,10 @@ static int boe_meizu20_enable(struct drm_panel *panel)
 		if (READ_ONCE(ctx->wake_d28))
 			mipi_dsi_dcs_set_display_on(ctx->dsi);
 		WRITE_ONCE(ctx->panel_enabled, true);
-		if (ctx->panel.backlight)
+		if (ctx->panel.backlight) {
+			ctx->bl_retries = 0;
 			backlight_update_status(ctx->panel.backlight);
+		}
 		return 0;
 	}
 	ctx->bl_off_live = false;
@@ -1253,8 +1287,10 @@ static int boe_meizu20_enable(struct drm_panel *panel)
 	 * device day: wake clean per sanity read but screen stayed black).
 	 * Restore brightness explicitly, same shape the bloff shortcut and
 	 * the diag cycle already use. */
-	if (ctx->panel.backlight)
+	if (ctx->panel.backlight) {
+		ctx->bl_retries = 0;
 		backlight_update_status(ctx->panel.backlight);
+	}
 
 	/* One good-state reference snapshot, taken well after the enable
 	 * storm has settled (never inside the commit path). */
@@ -1330,11 +1366,13 @@ static int boe_meizu20_unprepare(struct drm_panel *panel)
 		boe_meizu20_bl_write(ctx->dsi, 0);
 		WRITE_ONCE(ctx->keep_rails, true);
 		WRITE_ONCE(ctx->panel_enabled, false);
+		cancel_delayed_work_sync(&ctx->bl_work);
 		WRITE_ONCE(ctx->bl_off_live, true);
 		return 0;
 	}
 
 	WRITE_ONCE(ctx->panel_enabled, false);
+	cancel_delayed_work_sync(&ctx->bl_work);
 
 	ret = mipi_dsi_dcs_set_display_off(ctx->dsi);
 	if (ret < 0)
@@ -1469,13 +1507,43 @@ static const struct drm_panel_funcs boe_meizu20_panel_funcs = {
 	.get_modes = boe_meizu20_get_modes,
 };
 
+/*
+ * Defer a brightness write that could not be delivered yet (link still
+ * settling after enable/recovery).  The requested value stays cached in
+ * bl->props.brightness, so the retry work simply replays it; sysfs callers
+ * (systemd-backlight) must not see a transient failure.
+ */
+static void boe_meizu20_bl_defer(struct boe_meizu20 *ctx)
+{
+	if (ctx->bl_retries++ >= 10) {
+		ctx->bl_retries = 0;
+		dev_warn_ratelimited(&ctx->dsi->dev,
+				     "backlight brightness write keeps failing\n");
+		return;
+	}
+	schedule_delayed_work(&ctx->bl_work, msecs_to_jiffies(100));
+}
+
+static void boe_meizu20_bl_work(struct work_struct *work)
+{
+	struct boe_meizu20 *ctx = container_of(to_delayed_work(work),
+					       struct boe_meizu20, bl_work);
+
+	if (!READ_ONCE(ctx->panel_enabled) || !ctx->panel.backlight)
+		return;
+	if (READ_ONCE(ctx->recovery_in_progress)) {
+		boe_meizu20_bl_defer(ctx);
+		return;
+	}
+
+	backlight_update_status(ctx->panel.backlight);
+}
+
 static int boe_meizu20_bl_update_status(struct backlight_device *bl)
 {
 	struct mipi_dsi_device *dsi = bl_get_data(bl);
 	struct boe_meizu20 *ctx = mipi_dsi_get_drvdata(dsi);
-	unsigned long mode_flags = dsi->mode_flags;
 	u16 brightness = backlight_get_brightness(bl);
-	unsigned int i;
 	int ret;
 
 	/* AMOLED: below ~50/3515 the panel emits nothing visible, and the
@@ -1487,25 +1555,33 @@ static int boe_meizu20_bl_update_status(struct backlight_device *bl)
 	/* The panel is powered off by DPMS blanking; a DCS write over a
 	 * dead link wedges the DSI host.  Backlight state is restored by
 	 * enable() instead. */
-	if (!READ_ONCE(ctx->panel_enabled))
+	if (!READ_ONCE(ctx->panel_enabled)) {
+		ctx->bl_retries = 0;
 		return 0;
+	}
+
+	/* Never talk to the DSI link while the recovery replay is running;
+	 * enable() will restore the cached brightness once it settles. */
+	if (READ_ONCE(ctx->recovery_in_progress)) {
+		boe_meizu20_bl_defer(ctx);
+		return 0;
+	}
 
 	/* Our DSI host times out HS command writes early in the enable
 	 * path; command-mode panels accept DCS in LP.  The first write after
 	 * a DPMS cycle can additionally race the DPU's first command-mode
-	 * frame transfer, so retry a couple of times before giving up. */
-	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
-
-	for (i = 0; i < 3; i++) {
-		ret = mipi_dsi_dcs_set_display_brightness_large(dsi, brightness);
-		if (ret != -ETIMEDOUT)
-			break;
-		msleep(20);
+	 * frame transfer.  Retry in boe_meizu20_bl_write(); if it still
+	 * times out, defer via the workqueue instead of failing the write. */
+	ret = boe_meizu20_bl_write(dsi, brightness);
+	if (ret < 0) {
+		dev_dbg(&dsi->dev, "brightness %u not applied (%d), retrying\n",
+			brightness, ret);
+		boe_meizu20_bl_defer(ctx);
+		return 0;
 	}
 
-	dsi->mode_flags = mode_flags;
-
-	return ret;
+	ctx->bl_retries = 0;
+	return 0;
 }
 
 static const struct backlight_ops boe_meizu20_bl_ops = {
@@ -1552,6 +1628,7 @@ static int boe_meizu20_probe(struct mipi_dsi_device *dsi)
 
 	ctx->dsi = dsi;
 	INIT_DELAYED_WORK(&ctx->recovery_work, boe_meizu20_recovery_work);
+	INIT_DELAYED_WORK(&ctx->bl_work, boe_meizu20_bl_work);
 	INIT_DELAYED_WORK(&ctx->snap_work, boe_meizu20_snap_work);
 	INIT_WORK(&ctx->cycle_work, boe_meizu20_cycle_work);
 	mutex_init(&ctx->diag_lock);
@@ -1640,6 +1717,7 @@ static void boe_meizu20_remove(struct mipi_dsi_device *dsi)
 	int ret;
 
 	cancel_delayed_work_sync(&ctx->recovery_work);
+	cancel_delayed_work_sync(&ctx->bl_work);
 	cancel_delayed_work_sync(&ctx->snap_work);
 	cancel_work_sync(&ctx->cycle_work);
 	debugfs_remove_recursive(ctx->debugfs);
