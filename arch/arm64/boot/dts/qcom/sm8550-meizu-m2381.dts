@@ -1091,6 +1091,9 @@
 };
 
 &i2c4 {
+	/* GPI DMA aborts transactions on this QUP wrapper; use FIFO/interrupt mode. */
+	/delete-property/ dmas;
+	/delete-property/ dma-names;
 	clock-frequency = <400000>;
 	status = "okay";
 
@@ -1161,6 +1164,9 @@
 	 * (the proven 2026-12-18 log shows dwc3_qcom probed with dr_mode=2). */
 	dr_mode = "peripheral";
 	usb-psy-name = "qcom-battmgr-usb";
+	/* No USB role switch is registered in peripheral-only mode; clear the
+	 * property so UCSI does not defer forever waiting for the dwc3 role switch. */
+	/delete-property/ usb-role-switch;
 
 	status = "okay";
 };
