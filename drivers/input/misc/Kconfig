@@ -151,13 +151,13 @@ config INPUT_AW8697
 
 config INPUT_MEIZU_CS_M68
 	tristate "Meizu CS M68 force-touch sensor"
-	depends on I2C && GPIOLIB && REGULATOR && DRM_PANEL_BOE_B5011A05
+	depends on I2C && GPIOLIB && REGULATOR && DRM
 	select REGMAP_I2C
 	help
 	  Say Y here to support the Meizu CS M68 force-touch sensor.
 	  The driver reports KEY_PERFORMANCE and pressure samples from the
-	  sensor's existing firmware and follows the Meizu 20 panel's
-	  blanking state. Firmware updating is not supported.
+	  sensor's existing firmware and follows the panel state through
+	  the DRM panel follower API. Firmware updating is not supported.
 
 config INPUT_BBNSM_PWRKEY
 	tristate "NXP BBNSM Power Key Driver"

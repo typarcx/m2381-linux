@@ -7,6 +7,7 @@
  * firmware or use Meizu's Android-only services.
  */
 
+#include <drm/drm_panel.h>
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
@@ -15,12 +16,10 @@
 #include <linux/jiffies.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
-#include <linux/notifier.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
 #include <linux/slab.h>
 #include <linux/workqueue.h>
-#include <linux/boe_b5011a05_panel.h>
 
 #define CS_M68_READY_REG	0x20
 #define CS_M68_DATA_REG	0x21
@@ -37,7 +36,7 @@ struct meizu_cs_m68 {
 	struct mutex lock;
 	struct mutex power_lock;
 	struct work_struct panel_work;
-	struct notifier_block panel_notifier;
+	struct drm_panel_follower panel_follower;
 	bool pressed;
 	bool panel_blanked;
 	bool powered;
@@ -233,48 +232,45 @@ static void meizu_cs_m68_panel_work(struct work_struct *work)
 			ret);
 }
 
-static int meizu_cs_m68_panel_event(struct notifier_block *nb,
-				      unsigned long event, void *data)
+static void meizu_cs_m68_panel_set_blanked(struct meizu_cs_m68 *press,
+					   bool blanked)
+{
+	mutex_lock(&press->power_lock);
+	press->panel_blanked = blanked;
+	mutex_unlock(&press->power_lock);
+	schedule_work(&press->panel_work);
+}
+
+static int meizu_cs_m68_panel_enabled(struct drm_panel_follower *follower)
 {
 	struct meizu_cs_m68 *press =
-		container_of(nb, struct meizu_cs_m68, panel_notifier);
+		container_of(follower, struct meizu_cs_m68, panel_follower);
 
-	switch (event) {
-	case BOE_B5011A05_PANEL_BLANK:
-	case BOE_B5011A05_PANEL_BLANK_LP:
-		mutex_lock(&press->power_lock);
-		press->panel_blanked = true;
-		mutex_unlock(&press->power_lock);
-		break;
-	case BOE_B5011A05_PANEL_UNBLANK:
-		mutex_lock(&press->power_lock);
-		press->panel_blanked = false;
-		mutex_unlock(&press->power_lock);
-		break;
-	default:
-		return NOTIFY_DONE;
-	}
+	meizu_cs_m68_panel_set_blanked(press, false);
 
-	schedule_work(&press->panel_work);
-	return NOTIFY_OK;
+	return 0;
 }
+
+static int meizu_cs_m68_panel_disabling(struct drm_panel_follower *follower)
+{
+	struct meizu_cs_m68 *press =
+		container_of(follower, struct meizu_cs_m68, panel_follower);
+
+	meizu_cs_m68_panel_set_blanked(press, true);
+
+	return 0;
+}
+
+static const struct drm_panel_follower_funcs meizu_cs_m68_panel_follower_funcs = {
+	.panel_enabled = meizu_cs_m68_panel_enabled,
+	.panel_disabling = meizu_cs_m68_panel_disabling,
+};
 
 static void meizu_cs_m68_cancel_panel_work(void *data)
 {
 	struct meizu_cs_m68 *press = data;
 
 	cancel_work_sync(&press->panel_work);
-}
-
-static void meizu_cs_m68_unregister_panel_notifier(void *data)
-{
-	struct meizu_cs_m68 *press = data;
-	int ret;
-
-	ret = boe_b5011a05_panel_unregister_notifier(&press->panel_notifier);
-	if (ret)
-		dev_warn(press->dev, "failed to unregister panel notifier: %d\n",
-			 ret);
 }
 
 static irqreturn_t meizu_cs_m68_irq_thread(int irq, void *data)
@@ -392,17 +388,11 @@ static int meizu_cs_m68_probe(struct i2c_client *client)
 	if (ret)
 		return ret;
 
-	press->panel_notifier.notifier_call = meizu_cs_m68_panel_event;
-	ret = boe_b5011a05_panel_register_notifier(&press->panel_notifier);
+	press->panel_follower.funcs = &meizu_cs_m68_panel_follower_funcs;
+	ret = devm_drm_panel_add_follower(dev, &press->panel_follower);
 	if (ret)
 		return dev_err_probe(dev, ret,
-				     "failed to register panel notifier\n");
-
-	ret = devm_add_action_or_reset(dev,
-				       meizu_cs_m68_unregister_panel_notifier,
-				       press);
-	if (ret)
-		return ret;
+				     "failed to register panel follower\n");
 
 	return 0;
 }

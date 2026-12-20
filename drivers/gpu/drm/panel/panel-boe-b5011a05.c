@@ -37,11 +37,8 @@
 #include <linux/of.h>
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
-#include <linux/mutex.h>
-#include <linux/notifier.h>
 #include <linux/sysfs.h>
 #include <linux/workqueue.h>
-#include <linux/boe_b5011a05_panel.h>
 
 #include <drm/display/drm_dsc.h>
 #include <drm/display/drm_dsc_helper.h>
@@ -60,41 +57,6 @@
  * stock flyme anchors 15/4095 DCS at its lowest slider step (S2), so the
  * floor follows the factory value instead of the older 50. */
 #define BOE_B5011A05_BL_MIN_BRIGHTNESS 15
-
-static BLOCKING_NOTIFIER_HEAD(boe_b5011a05_panel_notifier);
-static DEFINE_MUTEX(boe_b5011a05_panel_event_lock);
-
-int boe_b5011a05_panel_register_notifier(struct notifier_block *nb)
-{
-	int ret;
-
-	mutex_lock(&boe_b5011a05_panel_event_lock);
-	ret = blocking_notifier_chain_register(&boe_b5011a05_panel_notifier, nb);
-	mutex_unlock(&boe_b5011a05_panel_event_lock);
-
-	return ret;
-}
-EXPORT_SYMBOL_GPL(boe_b5011a05_panel_register_notifier);
-
-int boe_b5011a05_panel_unregister_notifier(struct notifier_block *nb)
-{
-	int ret;
-
-	mutex_lock(&boe_b5011a05_panel_event_lock);
-	ret = blocking_notifier_chain_unregister(&boe_b5011a05_panel_notifier,
-						 nb);
-	mutex_unlock(&boe_b5011a05_panel_event_lock);
-
-	return ret;
-}
-EXPORT_SYMBOL_GPL(boe_b5011a05_panel_unregister_notifier);
-
-static void boe_b5011a05_panel_notify(unsigned long event)
-{
-	mutex_lock(&boe_b5011a05_panel_event_lock);
-	blocking_notifier_call_chain(&boe_b5011a05_panel_notifier, event, NULL);
-	mutex_unlock(&boe_b5011a05_panel_event_lock);
-}
 
 struct boe_b5011a05 {
 	struct drm_panel panel;
@@ -704,8 +666,6 @@ static int boe_b5011a05_enable(struct drm_panel *panel)
 	u8 power_mode = 0;
 	int ret;
 
-	boe_b5011a05_panel_notify(BOE_B5011A05_PANEL_UNBLANK);
-
 	ret = boe_b5011a05_enable_once(ctx);
 	if (ret)
 		return ret;
@@ -749,8 +709,6 @@ static int boe_b5011a05_unprepare(struct drm_panel *panel)
 
 	if (READ_ONCE(ctx->recovery_in_progress))
 		return 0;
-
-	boe_b5011a05_panel_notify(BOE_B5011A05_PANEL_BLANK);
 
 	WRITE_ONCE(ctx->panel_enabled, false);
 	cancel_delayed_work_sync(&ctx->bl_work);
