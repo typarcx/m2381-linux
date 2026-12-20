@@ -1070,7 +1070,7 @@
 	clock-frequency = <1000000>;
 	status = "okay";
 
-	force-touch@72 {
+	input@72 {
 		compatible = "meizu,cs-m68";
 		reg = <0x72>;
 

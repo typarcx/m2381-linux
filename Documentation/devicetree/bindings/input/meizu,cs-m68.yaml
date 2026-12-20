@@ -59,7 +59,7 @@ examples:
         #address-cells = <1>;
         #size-cells = <0>;
 
-        force-touch@72 {
+        input@72 {
             compatible = "meizu,cs-m68";
             reg = <0x72>;
             interrupt-parent = <&tlmm>;

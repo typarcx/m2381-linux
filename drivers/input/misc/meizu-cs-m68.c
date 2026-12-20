@@ -414,7 +414,7 @@ static const struct of_device_id meizu_cs_m68_of_match[] = {
 MODULE_DEVICE_TABLE(of, meizu_cs_m68_of_match);
 
 static const struct i2c_device_id meizu_cs_m68_i2c_ids[] = {
-	{ "ndt", 0 },
+	{ "cs-m68", 0 },
 	{ }
 };
 MODULE_DEVICE_TABLE(i2c, meizu_cs_m68_i2c_ids);
