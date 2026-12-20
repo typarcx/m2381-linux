@@ -39,6 +39,7 @@
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/notifier.h>
+#include <linux/sysfs.h>
 #include <linux/workqueue.h>
 #include <linux/boe_meizu20_panel.h>
 
@@ -108,7 +109,10 @@ struct boe_meizu20 {
 	bool panel_enabled;
 	struct delayed_work bl_work;
 	unsigned int bl_retries;
+	struct delayed_work esd_work;
+	unsigned int esd_failures;
 	int cur_profile;	/* last replayed refresh-rate profile */
+	int aod_mode;		/* 0 = normal, 1 = AOD low, 2 = AOD high */
 };
 
 static const struct regulator_bulk_data boe_meizu20_supplies[] = {
@@ -493,6 +497,188 @@ static int boe_meizu20_enable_once(struct boe_meizu20 *ctx)
 	return 0;
 }
 
+/*
+ * OEM panel status / ESD check (dtbo panel node):
+ *   qcom,mdss-dsi-panel-status-command = <0x6010001 0x10a>  (read 0x0A, 1 byte)
+ *   qcom,mdss-dsi-panel-status-value   = <0x9c>
+ *   qcom,mdss-dsi-panel-status-command-state = "dsi_lp_mode"
+ *   qcom,esd-check-enabled
+ * 0x9c has the DCS power-mode DISPLAY|NORMAL|SLEEP bits (0x1c) set plus the
+ * panel's vendor bit 0x80; check the standard bits so a vendor revision that
+ * toggles bit 7 still passes.
+ */
+#define BOE_MEIZU20_STATUS_CMD		0x0a
+#define BOE_MEIZU20_STATUS_MASK		0x1c
+#define BOE_MEIZU20_STATUS_EXPECTED	0x9c
+#define BOE_MEIZU20_ESD_INTERVAL_MS	5000
+
+static int boe_meizu20_read_status(struct boe_meizu20 *ctx, u8 *val)
+{
+	unsigned long mode_flags = ctx->dsi->mode_flags;
+	int ret;
+
+	ctx->dsi->mode_flags |= MIPI_DSI_MODE_LPM;
+	ret = mipi_dsi_dcs_read(ctx->dsi, BOE_MEIZU20_STATUS_CMD, val, 1);
+	ctx->dsi->mode_flags = mode_flags;
+
+	if (ret < 0)
+		return ret;
+	return 0;
+}
+
+static bool boe_meizu20_status_valid(int ret, u8 val)
+{
+	return ret == 0 && (val & BOE_MEIZU20_STATUS_MASK) ==
+				    (BOE_MEIZU20_STATUS_EXPECTED & BOE_MEIZU20_STATUS_MASK);
+}
+
+/*
+ * AOD commands from the OEM panel node (timing@0..3, LP mode):
+ *   nor2aod  = 65 00, 39, 2c            (enter idle / AOD)
+ *   aod2nor  = 65 00, 38, 2c (15 ms)    (leave AOD, back to normal)
+ *   aod-high-brightness = 51 0f fe
+ *   aod-low-brightness  = 51 00 03
+ */
+static int boe_meizu20_aod_enter(struct boe_meizu20 *ctx, int mode)
+{
+	struct mipi_dsi_device *dsi = ctx->dsi;
+	unsigned long mode_flags = dsi->mode_flags;
+	u8 zero = 0x00;
+	int ret;
+
+	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
+	ret = mipi_dsi_dcs_write(dsi, 0x65, &zero, 1);
+	if (!ret)
+		ret = mipi_dsi_dcs_write(dsi, 0x39, NULL, 0);
+	if (!ret)
+		ret = mipi_dsi_dcs_write(dsi, 0x2c, NULL, 0);
+	if (!ret)
+		ret = mipi_dsi_dcs_set_display_brightness_large(dsi,
+				mode == 2 ? 0x0ffe : 0x0003);
+	dsi->mode_flags = mode_flags;
+	return ret;
+}
+
+static int boe_meizu20_aod_exit(struct boe_meizu20 *ctx)
+{
+	struct mipi_dsi_device *dsi = ctx->dsi;
+	unsigned long mode_flags = dsi->mode_flags;
+	u8 zero = 0x00;
+	int ret;
+
+	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
+	ret = mipi_dsi_dcs_write(dsi, 0x65, &zero, 1);
+	if (!ret)
+		ret = mipi_dsi_dcs_write(dsi, 0x38, NULL, 0);
+	if (!ret)
+		ret = mipi_dsi_dcs_write(dsi, 0x2c, NULL, 0);
+	dsi->mode_flags = mode_flags;
+	if (ret < 0)
+		return ret;
+	usleep_range(15000, 16000);
+	return 0;
+}
+
+static void boe_meizu20_esd_work(struct work_struct *work)
+{
+	struct boe_meizu20 *ctx = container_of(to_delayed_work(work),
+					       struct boe_meizu20, esd_work);
+	struct device *dev = &ctx->dsi->dev;
+	u8 val = 0;
+	int ret;
+
+	if (!READ_ONCE(ctx->panel_enabled))
+		return;
+	if (READ_ONCE(ctx->recovery_in_progress)) {
+		schedule_delayed_work(&ctx->esd_work,
+				      msecs_to_jiffies(BOE_MEIZU20_ESD_INTERVAL_MS));
+		return;
+	}
+
+	ret = boe_meizu20_read_status(ctx, &val);
+	if (boe_meizu20_status_valid(ret, val)) {
+		ctx->esd_failures = 0;
+	} else if (++ctx->esd_failures >= 2) {
+		ctx->esd_failures = 0;
+		if (!ctx->recovery_scheduled) {
+			ctx->recovery_scheduled = true;
+			dev_warn(dev,
+				 "ESD status invalid (ret=%d, val=0x%02x), restarting display\n",
+				 ret, val);
+			schedule_delayed_work(&ctx->recovery_work,
+					      msecs_to_jiffies(100));
+		}
+	}
+
+	if (READ_ONCE(ctx->panel_enabled))
+		schedule_delayed_work(&ctx->esd_work,
+				      msecs_to_jiffies(BOE_MEIZU20_ESD_INTERVAL_MS));
+}
+
+static ssize_t aod_mode_show(struct device *dev,
+			     struct device_attribute *attr, char *buf)
+{
+	struct mipi_dsi_device *dsi = to_mipi_dsi_device(dev);
+	struct boe_meizu20 *ctx = mipi_dsi_get_drvdata(dsi);
+
+	return sysfs_emit(buf, "%d\n", ctx->aod_mode);
+}
+
+static ssize_t aod_mode_store(struct device *dev,
+			      struct device_attribute *attr, const char *buf,
+			      size_t count)
+{
+	struct mipi_dsi_device *dsi = to_mipi_dsi_device(dev);
+	struct boe_meizu20 *ctx = mipi_dsi_get_drvdata(dsi);
+	int mode, ret;
+
+	ret = kstrtoint(buf, 10, &mode);
+	if (ret)
+		return ret;
+	if (mode < 0 || mode > 2)
+		return -EINVAL;
+	if (!READ_ONCE(ctx->panel_enabled) ||
+	    READ_ONCE(ctx->recovery_in_progress))
+		return -EAGAIN;
+
+	if (mode == 0) {
+		if (ctx->aod_mode != 0) {
+			ret = boe_meizu20_aod_exit(ctx);
+			if (ret < 0)
+				return ret;
+			ctx->aod_mode = 0;
+			ctx->bl_retries = 0;
+			backlight_update_status(ctx->panel.backlight);
+		}
+	} else {
+		if (ctx->aod_mode == 0) {
+			ret = boe_meizu20_aod_enter(ctx, mode);
+			if (ret < 0)
+				return ret;
+		} else if (ctx->aod_mode != mode) {
+			unsigned long mode_flags = dsi->mode_flags;
+			dsi->mode_flags |= MIPI_DSI_MODE_LPM;
+			ret = mipi_dsi_dcs_set_display_brightness_large(dsi,
+					mode == 2 ? 0x0ffe : 0x0003);
+			dsi->mode_flags = mode_flags;
+			if (ret < 0)
+				return ret;
+		}
+		ctx->aod_mode = mode;
+	}
+
+	return count;
+}
+static DEVICE_ATTR_RW(aod_mode);
+
+static struct attribute *boe_meizu20_attrs[] = {
+	&dev_attr_aod_mode.attr,
+	NULL,
+};
+static const struct attribute_group boe_meizu20_attr_group = {
+	.attrs = boe_meizu20_attrs,
+};
+
 /* LP backlight write with the usual first-write retry. */
 static int boe_meizu20_bl_write(struct mipi_dsi_device *dsi, u16 brightness)
 {
@@ -515,7 +701,6 @@ static int boe_meizu20_enable(struct drm_panel *panel)
 {
 	struct boe_meizu20 *ctx = to_boe_meizu20(panel);
 	struct device *dev = &ctx->dsi->dev;
-	unsigned long mode_flags;
 	u8 power_mode = 0;
 	int ret;
 
@@ -532,30 +717,25 @@ static int boe_meizu20_enable(struct drm_panel *panel)
 		backlight_update_status(ctx->panel.backlight);
 	}
 
-	/* Cold-enable sanity check.  The first pass after a panel reset is
-	 * never answered by the DDIC (-ENODATA); the recovery cycle and its
-	 * second full pass are what actually establishes the working session
-	 * (old-chain r6/r7 evidence). */
-	mode_flags = ctx->dsi->mode_flags;
-	/* Stock polls the power mode in LP (ESD status-command reads with the
-	 * LP flag); HS reads of 0x0A come back -ENODATA on the first pass. */
-	ctx->dsi->mode_flags |= MIPI_DSI_MODE_LPM;
-	ret = mipi_dsi_dcs_get_power_mode(ctx->dsi, &power_mode);
-	ctx->dsi->mode_flags = mode_flags;
+	/* Cold-enable sanity check (OEM status read 0x0A == 0x9c in LP).  The
+	 * first pass after a panel reset is never answered by the DDIC
+	 * (-ENODATA); the recovery cycle and its second full pass are what
+	 * actually establishes the working session (old-chain r6/r7 evidence). */
+	ret = boe_meizu20_read_status(ctx, &power_mode);
 	if (!ctx->recovery_scheduled &&
-	    (ret < 0 ||
-	     (power_mode & (MIPI_DSI_DCS_POWER_MODE_DISPLAY |
-			    MIPI_DSI_DCS_POWER_MODE_NORMAL |
-			    MIPI_DSI_DCS_POWER_MODE_SLEEP)) !=
-	     (MIPI_DSI_DCS_POWER_MODE_DISPLAY |
-	      MIPI_DSI_DCS_POWER_MODE_NORMAL |
-	      MIPI_DSI_DCS_POWER_MODE_SLEEP))) {
+	    !boe_meizu20_status_valid(ret, power_mode)) {
 		ctx->recovery_scheduled = true;
 		dev_warn(dev,
 			 "cold enable power mode invalid (ret=%d, mode=0x%02x), scheduling display restart\n",
 			 ret, power_mode);
 		schedule_delayed_work(&ctx->recovery_work, msecs_to_jiffies(100));
 	}
+
+	/* OEM qcom,esd-check-enabled: poll the same status register while the
+	 * panel is active and restart the display after two bad reads. */
+	ctx->esd_failures = 0;
+	schedule_delayed_work(&ctx->esd_work,
+			      msecs_to_jiffies(BOE_MEIZU20_ESD_INTERVAL_MS));
 
 	return 0;
 }
@@ -564,7 +744,7 @@ static int boe_meizu20_unprepare(struct drm_panel *panel)
 {
 	struct boe_meizu20 *ctx = to_boe_meizu20(panel);
 	struct device *dev = &ctx->dsi->dev;
-	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
+	unsigned long mode_flags;
 	int ret;
 
 	if (READ_ONCE(ctx->recovery_in_progress))
@@ -574,15 +754,22 @@ static int boe_meizu20_unprepare(struct drm_panel *panel)
 
 	WRITE_ONCE(ctx->panel_enabled, false);
 	cancel_delayed_work_sync(&ctx->bl_work);
+	cancel_delayed_work_sync(&ctx->esd_work);
+	ctx->aod_mode = 0;
+	ctx->esd_failures = 0;
 
+	/* OEM off-command (LP mode): 0x28 display off, then 0x10 sleep in with
+	 * a 120 ms wait. */
+	mode_flags = ctx->dsi->mode_flags;
+	ctx->dsi->mode_flags |= MIPI_DSI_MODE_LPM;
 	ret = mipi_dsi_dcs_set_display_off(ctx->dsi);
+	if (!ret)
+		ret = mipi_dsi_dcs_enter_sleep_mode(ctx->dsi);
+	ctx->dsi->mode_flags = mode_flags;
 	if (ret < 0)
 		dev_err(dev, "Failed to disable panel: %d\n", ret);
 	else
-		usleep_range(5000, 6000);
-
-	mipi_dsi_dcs_enter_sleep_mode_multi(&dsi_ctx);
-	mipi_dsi_msleep(&dsi_ctx, 120);
+		msleep(120);
 
 	/*
 	 * Stock's suspend tail is cold-boot equivalent: park reset and cut
@@ -780,7 +967,9 @@ boe_meizu20_create_backlight(struct mipi_dsi_device *dsi)
 	const struct backlight_properties props = {
 		.type = BACKLIGHT_RAW,
 		.brightness = 1200,
-		.max_brightness = 3515, /* 0x0dbb, inf sibling panel max */
+		/* OEM boe panel node: bl-max-level = <0xfff> (4095),
+		 * bl-min-level = <0x0f> (15). */
+		.max_brightness = 4095,
 	};
 
 	return devm_backlight_device_register(dev, dev_name(dev), dev, dsi,
@@ -814,6 +1003,7 @@ static int boe_meizu20_probe(struct mipi_dsi_device *dsi)
 	ctx->dsi = dsi;
 	INIT_DELAYED_WORK(&ctx->recovery_work, boe_meizu20_recovery_work);
 	INIT_DELAYED_WORK(&ctx->bl_work, boe_meizu20_bl_work);
+	INIT_DELAYED_WORK(&ctx->esd_work, boe_meizu20_esd_work);
 	ctx->cur_profile = BOE_MEIZU20_IDX_120;
 	mipi_dsi_set_drvdata(dsi, ctx);
 
@@ -833,6 +1023,10 @@ static int boe_meizu20_probe(struct mipi_dsi_device *dsi)
 	if (IS_ERR(ctx->panel.backlight))
 		return dev_err_probe(dev, PTR_ERR(ctx->panel.backlight),
 				     "Failed to create backlight\n");
+
+	ret = devm_device_add_group(dev, &boe_meizu20_attr_group);
+	if (ret)
+		return dev_err_probe(dev, ret, "Failed to add sysfs attributes\n");
 
 	drm_panel_add(&ctx->panel);
 
@@ -866,6 +1060,7 @@ static void boe_meizu20_remove(struct mipi_dsi_device *dsi)
 
 	cancel_delayed_work_sync(&ctx->recovery_work);
 	cancel_delayed_work_sync(&ctx->bl_work);
+	cancel_delayed_work_sync(&ctx->esd_work);
 
 	ret = mipi_dsi_detach(dsi);
 	if (ret < 0)
