@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 %YAML 1.2
 ---
-$id: http://devicetree.org/schemas/input/meizu,cs_press_m68.yaml#
+$id: http://devicetree.org/schemas/input/meizu,cs-m68.yaml#
 $schema: http://devicetree.org/meta-schemas/core.yaml#
 
 title: Meizu CS M68 Force-Touch Sensor
@@ -16,7 +16,7 @@ description:
 
 properties:
   compatible:
-    const: meizu,cs_press_m68
+    const: meizu,cs-m68
 
   reg:
     maxItems: 1
@@ -60,7 +60,7 @@ examples:
         #size-cells = <0>;
 
         force-touch@72 {
-            compatible = "meizu,cs_press_m68";
+            compatible = "meizu,cs-m68";
             reg = <0x72>;
             interrupt-parent = <&tlmm>;
             interrupts = <89 IRQ_TYPE_EDGE_BOTH>;

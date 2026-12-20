@@ -22,11 +22,11 @@
 #include <linux/workqueue.h>
 #include <linux/boe_b5011a05_panel.h>
 
-#define CS_PRESS_READY_REG	0x20
-#define CS_PRESS_DATA_REG	0x21
-#define CS_PRESS_SAMPLE_PERIOD_MS	16
+#define CS_M68_READY_REG	0x20
+#define CS_M68_DATA_REG	0x21
+#define CS_M68_SAMPLE_PERIOD_MS	16
 
-struct meizu_cs_press {
+struct meizu_cs_m68 {
 	struct device *dev;
 	struct regmap *regmap;
 	struct regulator *vdd;
@@ -44,15 +44,15 @@ struct meizu_cs_press {
 	bool irq_enabled;
 };
 
-static const struct regmap_config meizu_cs_press_regmap_config = {
+static const struct regmap_config meizu_cs_m68_regmap_config = {
 	.reg_bits = 8,
 	.val_bits = 8,
 	.max_register = 0xff,
 };
 
-static void meizu_cs_press_power_off(void *data)
+static void meizu_cs_m68_power_off(void *data)
 {
-	struct meizu_cs_press *press = data;
+	struct meizu_cs_m68 *press = data;
 	int ret;
 
 	ret = regulator_disable(press->vdd);
@@ -62,7 +62,7 @@ static void meizu_cs_press_power_off(void *data)
 	gpiod_set_value_cansleep(press->enable_gpio, 0);
 }
 
-static int meizu_cs_press_hw_init(struct meizu_cs_press *press)
+static int meizu_cs_m68_hw_init(struct meizu_cs_m68 *press)
 {
 	static const u8 mode[] = { 0x55, 0xa5, 0xaa };
 	unsigned int value;
@@ -83,14 +83,14 @@ static int meizu_cs_press_hw_init(struct meizu_cs_press *press)
 	return 0;
 }
 
-static void meizu_cs_press_cancel_work(void *data)
+static void meizu_cs_m68_cancel_work(void *data)
 {
-	struct meizu_cs_press *press = data;
+	struct meizu_cs_m68 *press = data;
 
 	cancel_delayed_work_sync(&press->pressure_work);
 }
 
-static int meizu_cs_press_read_pressure(struct meizu_cs_press *press,
+static int meizu_cs_m68_read_pressure(struct meizu_cs_m68 *press,
 					int *pressure)
 {
 	u8 sample[3];
@@ -102,13 +102,13 @@ static int meizu_cs_press_read_pressure(struct meizu_cs_press *press,
 	if (ret)
 		return ret;
 
-	ret = regmap_read(press->regmap, CS_PRESS_READY_REG, &ready);
+	ret = regmap_read(press->regmap, CS_M68_READY_REG, &ready);
 	if (ret)
 		return ret;
 	if (ready != 1)
 		return -EAGAIN;
 
-	ret = regmap_bulk_read(press->regmap, CS_PRESS_DATA_REG, sample,
+	ret = regmap_bulk_read(press->regmap, CS_M68_DATA_REG, sample,
 			       sizeof(sample));
 	if (ret)
 		return ret;
@@ -124,10 +124,10 @@ static int meizu_cs_press_read_pressure(struct meizu_cs_press *press,
 	return 0;
 }
 
-static void meizu_cs_press_pressure_work(struct work_struct *work)
+static void meizu_cs_m68_pressure_work(struct work_struct *work)
 {
-	struct meizu_cs_press *press =
-		container_of(to_delayed_work(work), struct meizu_cs_press,
+	struct meizu_cs_m68 *press =
+		container_of(to_delayed_work(work), struct meizu_cs_m68,
 			     pressure_work);
 	int pressure;
 	int ret;
@@ -136,7 +136,7 @@ static void meizu_cs_press_pressure_work(struct work_struct *work)
 	if (!press->pressed)
 		goto unlock;
 
-	ret = meizu_cs_press_read_pressure(press, &pressure);
+	ret = meizu_cs_m68_read_pressure(press, &pressure);
 	if (!ret) {
 		input_report_abs(press->input, ABS_MT_PRESSURE, pressure);
 		input_mt_sync(press->input);
@@ -147,12 +147,12 @@ static void meizu_cs_press_pressure_work(struct work_struct *work)
 
 	if (press->pressed)
 		mod_delayed_work(system_wq, &press->pressure_work,
-				 msecs_to_jiffies(CS_PRESS_SAMPLE_PERIOD_MS));
+				 msecs_to_jiffies(CS_M68_SAMPLE_PERIOD_MS));
 unlock:
 	mutex_unlock(&press->lock);
 }
 
-static void meizu_cs_press_update_state(struct meizu_cs_press *press,
+static void meizu_cs_m68_update_state(struct meizu_cs_m68 *press,
 					bool pressed)
 {
 	mutex_lock(&press->lock);
@@ -172,8 +172,8 @@ unlock:
 	mutex_unlock(&press->lock);
 }
 
-static int meizu_cs_press_set_panel_power_locked(
-					struct meizu_cs_press *press)
+static int meizu_cs_m68_set_panel_power_locked(
+					struct meizu_cs_m68 *press)
 {
 	struct i2c_client *client = to_i2c_client(press->dev);
 	bool should_power = !press->panel_blanked;
@@ -184,7 +184,7 @@ static int meizu_cs_press_set_panel_power_locked(
 
 	if (!should_power) {
 		cancel_delayed_work_sync(&press->pressure_work);
-		meizu_cs_press_update_state(press, false);
+		meizu_cs_m68_update_state(press, false);
 		gpiod_set_value_cansleep(press->enable_gpio, 0);
 		msleep(10);
 		if (press->irq_enabled) {
@@ -201,7 +201,7 @@ static int meizu_cs_press_set_panel_power_locked(
 	}
 
 	gpiod_set_value_cansleep(press->enable_gpio, 1);
-	ret = meizu_cs_press_hw_init(press);
+	ret = meizu_cs_m68_hw_init(press);
 	if (ret)
 		goto err_power_off;
 
@@ -218,14 +218,14 @@ err_power_off:
 	return ret;
 }
 
-static void meizu_cs_press_panel_work(struct work_struct *work)
+static void meizu_cs_m68_panel_work(struct work_struct *work)
 {
-	struct meizu_cs_press *press =
-		container_of(work, struct meizu_cs_press, panel_work);
+	struct meizu_cs_m68 *press =
+		container_of(work, struct meizu_cs_m68, panel_work);
 	int ret;
 
 	mutex_lock(&press->power_lock);
-	ret = meizu_cs_press_set_panel_power_locked(press);
+	ret = meizu_cs_m68_set_panel_power_locked(press);
 	mutex_unlock(&press->power_lock);
 
 	if (ret)
@@ -233,11 +233,11 @@ static void meizu_cs_press_panel_work(struct work_struct *work)
 			ret);
 }
 
-static int meizu_cs_press_panel_event(struct notifier_block *nb,
+static int meizu_cs_m68_panel_event(struct notifier_block *nb,
 				      unsigned long event, void *data)
 {
-	struct meizu_cs_press *press =
-		container_of(nb, struct meizu_cs_press, panel_notifier);
+	struct meizu_cs_m68 *press =
+		container_of(nb, struct meizu_cs_m68, panel_notifier);
 
 	switch (event) {
 	case BOE_B5011A05_PANEL_BLANK:
@@ -259,16 +259,16 @@ static int meizu_cs_press_panel_event(struct notifier_block *nb,
 	return NOTIFY_OK;
 }
 
-static void meizu_cs_press_cancel_panel_work(void *data)
+static void meizu_cs_m68_cancel_panel_work(void *data)
 {
-	struct meizu_cs_press *press = data;
+	struct meizu_cs_m68 *press = data;
 
 	cancel_work_sync(&press->panel_work);
 }
 
-static void meizu_cs_press_unregister_panel_notifier(void *data)
+static void meizu_cs_m68_unregister_panel_notifier(void *data)
 {
-	struct meizu_cs_press *press = data;
+	struct meizu_cs_m68 *press = data;
 	int ret;
 
 	ret = boe_b5011a05_panel_unregister_notifier(&press->panel_notifier);
@@ -277,9 +277,9 @@ static void meizu_cs_press_unregister_panel_notifier(void *data)
 			 ret);
 }
 
-static irqreturn_t meizu_cs_press_irq_thread(int irq, void *data)
+static irqreturn_t meizu_cs_m68_irq_thread(int irq, void *data)
 {
-	struct meizu_cs_press *press = data;
+	struct meizu_cs_m68 *press = data;
 	int pressed;
 
 	pressed = gpiod_get_value_cansleep(press->irq_gpio);
@@ -290,15 +290,15 @@ static irqreturn_t meizu_cs_press_irq_thread(int irq, void *data)
 		return IRQ_HANDLED;
 	}
 
-	meizu_cs_press_update_state(press, pressed);
+	meizu_cs_m68_update_state(press, pressed);
 
 	return IRQ_HANDLED;
 }
 
-static int meizu_cs_press_probe(struct i2c_client *client)
+static int meizu_cs_m68_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
-	struct meizu_cs_press *press;
+	struct meizu_cs_m68 *press;
 	int irq_state;
 	int ret;
 
@@ -310,12 +310,12 @@ static int meizu_cs_press_probe(struct i2c_client *client)
 	mutex_init(&press->lock);
 	mutex_init(&press->power_lock);
 	INIT_DELAYED_WORK(&press->pressure_work,
-			  meizu_cs_press_pressure_work);
-	INIT_WORK(&press->panel_work, meizu_cs_press_panel_work);
+			  meizu_cs_m68_pressure_work);
+	INIT_WORK(&press->panel_work, meizu_cs_m68_panel_work);
 	i2c_set_clientdata(client, press);
 
 	press->regmap = devm_regmap_init_i2c(client,
-					     &meizu_cs_press_regmap_config);
+					     &meizu_cs_m68_regmap_config);
 	if (IS_ERR(press->regmap))
 		return dev_err_probe(dev, PTR_ERR(press->regmap),
 				     "failed to initialize register map\n");
@@ -344,12 +344,12 @@ static int meizu_cs_press_probe(struct i2c_client *client)
 		return dev_err_probe(dev, ret, "failed to enable VDD supply\n");
 	}
 
-	ret = devm_add_action_or_reset(dev, meizu_cs_press_power_off, press);
+	ret = devm_add_action_or_reset(dev, meizu_cs_m68_power_off, press);
 	if (ret)
 		return ret;
 
 	msleep(40);
-	ret = meizu_cs_press_hw_init(press);
+	ret = meizu_cs_m68_hw_init(press);
 	if (ret)
 		return dev_err_probe(dev, ret,
 				     "failed to initialize force-touch sensor\n");
@@ -367,7 +367,7 @@ static int meizu_cs_press_probe(struct i2c_client *client)
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to register input device\n");
 
-	ret = devm_add_action_or_reset(dev, meizu_cs_press_cancel_work, press);
+	ret = devm_add_action_or_reset(dev, meizu_cs_m68_cancel_work, press);
 	if (ret)
 		return ret;
 
@@ -375,7 +375,7 @@ static int meizu_cs_press_probe(struct i2c_client *client)
 		return dev_err_probe(dev, -EINVAL, "missing interrupt\n");
 
 	ret = devm_request_threaded_irq(dev, client->irq, NULL,
-					meizu_cs_press_irq_thread,
+					meizu_cs_m68_irq_thread,
 					IRQF_ONESHOT, dev_name(dev), press);
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to request interrupt\n");
@@ -385,21 +385,21 @@ static int meizu_cs_press_probe(struct i2c_client *client)
 	if (irq_state < 0)
 		return dev_err_probe(dev, irq_state,
 				     "failed to read initial interrupt state\n");
-	meizu_cs_press_update_state(press, irq_state);
+	meizu_cs_m68_update_state(press, irq_state);
 
-	ret = devm_add_action_or_reset(dev, meizu_cs_press_cancel_panel_work,
+	ret = devm_add_action_or_reset(dev, meizu_cs_m68_cancel_panel_work,
 				       press);
 	if (ret)
 		return ret;
 
-	press->panel_notifier.notifier_call = meizu_cs_press_panel_event;
+	press->panel_notifier.notifier_call = meizu_cs_m68_panel_event;
 	ret = boe_b5011a05_panel_register_notifier(&press->panel_notifier);
 	if (ret)
 		return dev_err_probe(dev, ret,
 				     "failed to register panel notifier\n");
 
 	ret = devm_add_action_or_reset(dev,
-				       meizu_cs_press_unregister_panel_notifier,
+				       meizu_cs_m68_unregister_panel_notifier,
 				       press);
 	if (ret)
 		return ret;
@@ -407,27 +407,27 @@ static int meizu_cs_press_probe(struct i2c_client *client)
 	return 0;
 }
 
-static const struct of_device_id meizu_cs_press_of_match[] = {
-	{ .compatible = "meizu,cs_press_m68" },
+static const struct of_device_id meizu_cs_m68_of_match[] = {
+	{ .compatible = "meizu,cs-m68" },
 	{ }
 };
-MODULE_DEVICE_TABLE(of, meizu_cs_press_of_match);
+MODULE_DEVICE_TABLE(of, meizu_cs_m68_of_match);
 
-static const struct i2c_device_id meizu_cs_press_i2c_ids[] = {
+static const struct i2c_device_id meizu_cs_m68_i2c_ids[] = {
 	{ "ndt", 0 },
 	{ }
 };
-MODULE_DEVICE_TABLE(i2c, meizu_cs_press_i2c_ids);
+MODULE_DEVICE_TABLE(i2c, meizu_cs_m68_i2c_ids);
 
-static struct i2c_driver meizu_cs_press_driver = {
+static struct i2c_driver meizu_cs_m68_driver = {
 	.driver = {
-		.name = "meizu-cs-press",
-		.of_match_table = meizu_cs_press_of_match,
+		.name = "meizu-cs-m68",
+		.of_match_table = meizu_cs_m68_of_match,
 	},
-	.probe = meizu_cs_press_probe,
-	.id_table = meizu_cs_press_i2c_ids,
+	.probe = meizu_cs_m68_probe,
+	.id_table = meizu_cs_m68_i2c_ids,
 };
-module_i2c_driver(meizu_cs_press_driver);
+module_i2c_driver(meizu_cs_m68_driver);
 
 MODULE_DESCRIPTION("Meizu CS M68 force-touch sensor");
 MODULE_LICENSE("GPL");

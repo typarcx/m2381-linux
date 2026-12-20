@@ -149,7 +149,7 @@ config INPUT_AW8697
 	  To compile this driver as a module, choose M here: the
 	  module will be called aw8697.
 
-config INPUT_MEIZU_CS_PRESS
+config INPUT_MEIZU_CS_M68
 	tristate "Meizu CS M68 force-touch sensor"
 	depends on I2C && GPIOLIB && REGULATOR && DRM_PANEL_BOE_B5011A05
 	select REGMAP_I2C
