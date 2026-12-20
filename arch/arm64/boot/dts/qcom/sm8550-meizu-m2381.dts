@@ -941,7 +941,7 @@
 	status = "okay";
 
 	display_panel: panel@0 {
-		compatible = "boe,meizu20-amoled-fhd";
+		compatible = "boe,b5011a05";
 		reg = <0>;
 
 		pinctrl-0 = <&sde_dsi_active>, <&sde_te_active>;

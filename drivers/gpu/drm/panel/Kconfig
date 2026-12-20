@@ -97,7 +97,7 @@ config DRM_PANEL_BOE_TH101MB31UIG002_28A
 	  resolution and uses 24 bit RGB per pixel. It provides a MIPI DSI
 	  interface to the host and has a built-in LED backlight.
 
-config DRM_PANEL_BOE_MEIZU20
+config DRM_PANEL_BOE_B5011A05
 	tristate "BOE B5011A05 AMOLED panel (Meizu 20 m2381)"
 	depends on OF
 	depends on DRM_MIPI_DSI

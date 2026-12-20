@@ -23,7 +23,7 @@ Linux kernel source tree for **Meizu 20 (m2381)** — Qualcomm SM8550 (kalama).
 
 - **设备树**：`arch/arm64/boot/dts/qcom/sm8550-meizu-m2381.dts`（板型 ID、内存、
   显示、UFS、 regulator、相机、音频、触控等节点）
-- **显示**：`drm/panel` 下的 `boe-meizu20` 面板驱动（60/90/120/144 Hz、
+- **显示**：`drm/panel` 下的 `boe-b5011a05` 面板驱动（60/90/120/144 Hz、
   DSI HS 1094 Mbps/lane、背光与冷启动修复）
 - **相机 / CAMSS**：CSID/CSIPHY C-PHY 支持，S5KGN5、S5KGD2、S5K3P9SX 传感器驱动
 - **音频**：lpass VA/TX macro PDM DMIC 麦克风采集相关修复

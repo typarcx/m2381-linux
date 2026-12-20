@@ -41,7 +41,7 @@
 #include <linux/notifier.h>
 #include <linux/sysfs.h>
 #include <linux/workqueue.h>
-#include <linux/boe_meizu20_panel.h>
+#include <linux/boe_b5011a05_panel.h>
 
 #include <drm/display/drm_dsc.h>
 #include <drm/display/drm_dsc_helper.h>
@@ -59,44 +59,44 @@
 /* Minimum DCS backlight value; factory-first aligned (2026-10-04 user call):
  * stock flyme anchors 15/4095 DCS at its lowest slider step (S2), so the
  * floor follows the factory value instead of the older 50. */
-#define BOE_MEIZU20_BL_MIN_BRIGHTNESS 15
+#define BOE_B5011A05_BL_MIN_BRIGHTNESS 15
 
-static BLOCKING_NOTIFIER_HEAD(boe_meizu20_panel_notifier);
-static DEFINE_MUTEX(boe_meizu20_panel_event_lock);
+static BLOCKING_NOTIFIER_HEAD(boe_b5011a05_panel_notifier);
+static DEFINE_MUTEX(boe_b5011a05_panel_event_lock);
 
-int boe_meizu20_panel_register_notifier(struct notifier_block *nb)
+int boe_b5011a05_panel_register_notifier(struct notifier_block *nb)
 {
 	int ret;
 
-	mutex_lock(&boe_meizu20_panel_event_lock);
-	ret = blocking_notifier_chain_register(&boe_meizu20_panel_notifier, nb);
-	mutex_unlock(&boe_meizu20_panel_event_lock);
+	mutex_lock(&boe_b5011a05_panel_event_lock);
+	ret = blocking_notifier_chain_register(&boe_b5011a05_panel_notifier, nb);
+	mutex_unlock(&boe_b5011a05_panel_event_lock);
 
 	return ret;
 }
-EXPORT_SYMBOL_GPL(boe_meizu20_panel_register_notifier);
+EXPORT_SYMBOL_GPL(boe_b5011a05_panel_register_notifier);
 
-int boe_meizu20_panel_unregister_notifier(struct notifier_block *nb)
+int boe_b5011a05_panel_unregister_notifier(struct notifier_block *nb)
 {
 	int ret;
 
-	mutex_lock(&boe_meizu20_panel_event_lock);
-	ret = blocking_notifier_chain_unregister(&boe_meizu20_panel_notifier,
+	mutex_lock(&boe_b5011a05_panel_event_lock);
+	ret = blocking_notifier_chain_unregister(&boe_b5011a05_panel_notifier,
 						 nb);
-	mutex_unlock(&boe_meizu20_panel_event_lock);
+	mutex_unlock(&boe_b5011a05_panel_event_lock);
 
 	return ret;
 }
-EXPORT_SYMBOL_GPL(boe_meizu20_panel_unregister_notifier);
+EXPORT_SYMBOL_GPL(boe_b5011a05_panel_unregister_notifier);
 
-static void boe_meizu20_panel_notify(unsigned long event)
+static void boe_b5011a05_panel_notify(unsigned long event)
 {
-	mutex_lock(&boe_meizu20_panel_event_lock);
-	blocking_notifier_call_chain(&boe_meizu20_panel_notifier, event, NULL);
-	mutex_unlock(&boe_meizu20_panel_event_lock);
+	mutex_lock(&boe_b5011a05_panel_event_lock);
+	blocking_notifier_call_chain(&boe_b5011a05_panel_notifier, event, NULL);
+	mutex_unlock(&boe_b5011a05_panel_event_lock);
 }
 
-struct boe_meizu20 {
+struct boe_b5011a05 {
 	struct drm_panel panel;
 	struct mipi_dsi_device *dsi;
 	struct drm_dsc_config dsc;
@@ -115,25 +115,25 @@ struct boe_meizu20 {
 	int aod_mode;		/* 0 = normal, 1 = AOD low, 2 = AOD high */
 };
 
-static const struct regulator_bulk_data boe_meizu20_supplies[] = {
+static const struct regulator_bulk_data boe_b5011a05_supplies[] = {
 	{ .supply = "vddio" },
 	{ .supply = "vdd" },
 	{ .supply = "vci" },
 };
 
-enum boe_meizu20_supply_index {
-	BOE_MEIZU20_VDDIO,
-	BOE_MEIZU20_VDD,
-	BOE_MEIZU20_VCI,
+enum boe_b5011a05_supply_index {
+	BOE_B5011A05_VDDIO,
+	BOE_B5011A05_VDD,
+	BOE_B5011A05_VCI,
 };
 
-static const int boe_meizu20_supply_loads[] = {
-	[BOE_MEIZU20_VDDIO] = 200000,
-	[BOE_MEIZU20_VDD] = 299000,
-	[BOE_MEIZU20_VCI] = 10000,
+static const int boe_b5011a05_supply_loads[] = {
+	[BOE_B5011A05_VDDIO] = 200000,
+	[BOE_B5011A05_VDD] = 299000,
+	[BOE_B5011A05_VCI] = 10000,
 };
 
-struct boe_meizu20_cmd {
+struct boe_b5011a05_cmd {
 	u8 dt;
 	u16 delay;
 	u8 len;
@@ -141,7 +141,7 @@ struct boe_meizu20_cmd {
 };
 
 /* auto-generated from tools/panel-boe-meizu20-seq.h (32 records, vendor panel-boe-cmd.dts) */
-static const struct boe_meizu20_cmd boe_meizu20_init_cmds[] = {
+static const struct boe_b5011a05_cmd boe_b5011a05_init_cmds[] = {
 	{ .dt = 0x39, .delay = 0, .len = 5, .data = { 0xff, 0xaa, 0x55, 0xa5, 0x80 } },
 	{ .dt = 0x15, .delay = 0, .len = 2, .data = { 0x6f, 0x1d } },
 	{ .dt = 0x15, .delay = 0, .len = 2, .data = { 0xf2, 0x05 } },
@@ -176,12 +176,12 @@ static const struct boe_meizu20_cmd boe_meizu20_init_cmds[] = {
 	{ .dt = 0x39, .delay = 0, .len = 19, .data = { 0xe7, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } },
 };
 
-static inline struct boe_meizu20 *to_boe_meizu20(struct drm_panel *panel)
+static inline struct boe_b5011a05 *to_boe_b5011a05(struct drm_panel *panel)
 {
-	return container_of(panel, struct boe_meizu20, panel);
+	return container_of(panel, struct boe_b5011a05, panel);
 }
 
-static int boe_meizu20_power_on(struct boe_meizu20 *ctx)
+static int boe_b5011a05_power_on(struct boe_b5011a05 *ctx)
 {
 	bool was_on = false;
 	int i;
@@ -196,7 +196,7 @@ static int boe_meizu20_power_on(struct boe_meizu20 *ctx)
 	 * the rails, let them discharge, then run the stock VDDIO->VDD->VCI
 	 * ramp below.  A normal prepare (rails already off) skips this.
 	 */
-	for (i = 0; i < ARRAY_SIZE(boe_meizu20_supplies); i++) {
+	for (i = 0; i < ARRAY_SIZE(boe_b5011a05_supplies); i++) {
 		if (regulator_is_enabled(ctx->supplies[i].consumer) > 0) {
 			if (!regulator_enable(ctx->supplies[i].consumer)) {
 				regulator_disable(ctx->supplies[i].consumer);
@@ -207,25 +207,25 @@ static int boe_meizu20_power_on(struct boe_meizu20 *ctx)
 	if (was_on)
 		msleep(30);
 
-	for (i = 0; i < ARRAY_SIZE(boe_meizu20_supplies); i++) {
+	for (i = 0; i < ARRAY_SIZE(boe_b5011a05_supplies); i++) {
 		ret = regulator_set_load(ctx->supplies[i].consumer,
-					 boe_meizu20_supply_loads[i]);
+					 boe_b5011a05_supply_loads[i]);
 		if (ret < 0)
 			goto clear_loads;
 	}
 
-	ret = regulator_enable(ctx->supplies[BOE_MEIZU20_VDDIO].consumer);
+	ret = regulator_enable(ctx->supplies[BOE_B5011A05_VDDIO].consumer);
 	if (ret)
 		goto clear_loads;
 	/* Stock DisplayDxe case-0 power-on rhythm (VDDI 5ms -> VDDR 5ms -> VCI 10ms). */
 	mdelay(5);
 
-	ret = regulator_enable(ctx->supplies[BOE_MEIZU20_VDD].consumer);
+	ret = regulator_enable(ctx->supplies[BOE_B5011A05_VDD].consumer);
 	if (ret)
 		goto disable_vddio;
 	mdelay(5);
 
-	ret = regulator_enable(ctx->supplies[BOE_MEIZU20_VCI].consumer);
+	ret = regulator_enable(ctx->supplies[BOE_B5011A05_VCI].consumer);
 	if (ret)
 		goto disable_vdd;
 	mdelay(10);
@@ -233,26 +233,26 @@ static int boe_meizu20_power_on(struct boe_meizu20 *ctx)
 	return 0;
 
 disable_vdd:
-	regulator_disable(ctx->supplies[BOE_MEIZU20_VDD].consumer);
+	regulator_disable(ctx->supplies[BOE_B5011A05_VDD].consumer);
 disable_vddio:
-	regulator_disable(ctx->supplies[BOE_MEIZU20_VDDIO].consumer);
+	regulator_disable(ctx->supplies[BOE_B5011A05_VDDIO].consumer);
 clear_loads:
 	while (--i >= 0)
 		regulator_set_load(ctx->supplies[i].consumer, 0);
 	return ret;
 }
 
-static void boe_meizu20_power_off(struct boe_meizu20 *ctx)
+static void boe_b5011a05_power_off(struct boe_b5011a05 *ctx)
 {
-	regulator_disable(ctx->supplies[BOE_MEIZU20_VCI].consumer);
-	regulator_disable(ctx->supplies[BOE_MEIZU20_VDD].consumer);
-	regulator_disable(ctx->supplies[BOE_MEIZU20_VDDIO].consumer);
-	regulator_set_load(ctx->supplies[BOE_MEIZU20_VCI].consumer, 0);
-	regulator_set_load(ctx->supplies[BOE_MEIZU20_VDD].consumer, 0);
-	regulator_set_load(ctx->supplies[BOE_MEIZU20_VDDIO].consumer, 0);
+	regulator_disable(ctx->supplies[BOE_B5011A05_VCI].consumer);
+	regulator_disable(ctx->supplies[BOE_B5011A05_VDD].consumer);
+	regulator_disable(ctx->supplies[BOE_B5011A05_VDDIO].consumer);
+	regulator_set_load(ctx->supplies[BOE_B5011A05_VCI].consumer, 0);
+	regulator_set_load(ctx->supplies[BOE_B5011A05_VDD].consumer, 0);
+	regulator_set_load(ctx->supplies[BOE_B5011A05_VDDIO].consumer, 0);
 }
 
-static void boe_meizu20_reset(struct boe_meizu20 *ctx)
+static void boe_b5011a05_reset(struct boe_b5011a05 *ctx)
 {
 	/* Stock reset-sequence = high 10 / low 10 / high 10 ms (runtime FDT). */
 	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
@@ -263,10 +263,10 @@ static void boe_meizu20_reset(struct boe_meizu20 *ctx)
 	mdelay(10);
 }
 
-static void boe_meizu20_recovery_work(struct work_struct *work)
+static void boe_b5011a05_recovery_work(struct work_struct *work)
 {
-	struct boe_meizu20 *ctx =
-		container_of(to_delayed_work(work), struct boe_meizu20,
+	struct boe_b5011a05 *ctx =
+		container_of(to_delayed_work(work), struct boe_b5011a05,
 			     recovery_work);
 	struct drm_connector *connector = ctx->connector;
 	struct drm_modeset_acquire_ctx acquire_ctx;
@@ -321,7 +321,7 @@ stop_recovery:
  * programmed around this split: the DDIC must know about DSC before it
  * starts scanning out (stock shape: PPS after the full ON table).
  */
-#define BOE_MEIZU20_SEQ_DSC_SPLIT	22
+#define BOE_B5011A05_SEQ_DSC_SPLIT	22
 
 /*
  * Per-refresh-rate profile data, verbatim from the stock runtime FDT
@@ -331,73 +331,73 @@ stop_recovery:
  * `0x2F <sel>` alone.  The DDIC reloads Gamma/Demura per profile at
  * sleep-out (EP4089666A1).
  */
-#define BOE_MEIZU20_NPROFILES	4
-#define BOE_MEIZU20_IDX_60	0
-#define BOE_MEIZU20_IDX_120	1
-#define BOE_MEIZU20_IDX_90	2
-#define BOE_MEIZU20_IDX_144	3
+#define BOE_B5011A05_NPROFILES	4
+#define BOE_B5011A05_IDX_60	0
+#define BOE_B5011A05_IDX_120	1
+#define BOE_B5011A05_IDX_90	2
+#define BOE_B5011A05_IDX_144	3
 
-static const u8 boe_meizu20_prof_0x91[BOE_MEIZU20_NPROFILES][18] = {
-	[BOE_MEIZU20_IDX_60] = {
+static const u8 boe_b5011a05_prof_0x91[BOE_B5011A05_NPROFILES][18] = {
+	[BOE_B5011A05_IDX_60] = {
 		0xab, 0x28, 0x00, 0x14, 0xc2, 0x00, 0x02, 0x0e,
 		0x01, 0xe8, 0x00, 0x07, 0x05, 0x0e, 0x05, 0x16,
 		0x10, 0xf0,
 	},
-	[BOE_MEIZU20_IDX_120] = {
+	[BOE_B5011A05_IDX_120] = {
 		0xab, 0x28, 0x00, 0x14, 0xc2, 0x00, 0x03, 0x1c,
 		0x02, 0x8c, 0x00, 0x0f, 0x05, 0x0e, 0x02, 0x8b,
 		0x10, 0xf0,
 	},
-	[BOE_MEIZU20_IDX_90] = {
+	[BOE_B5011A05_IDX_90] = {
 		0xab, 0xa8, 0x00, 0x14, 0xd2, 0x00, 0x02, 0x25,
 		0x01, 0xd5, 0x00, 0x07, 0x05, 0x7a, 0x05, 0x16,
 		0x10, 0xf0,
 	},
-	[BOE_MEIZU20_IDX_144] = {
+	[BOE_B5011A05_IDX_144] = {
 		0xab, 0xa8, 0x00, 0x14, 0xd2, 0x00, 0x02, 0x25,
 		0x01, 0xd5, 0x00, 0x07, 0x05, 0x7a, 0x05, 0x16,
 		0x10, 0xf0,
 	},
 };
 
-static const u8 boe_meizu20_prof_0x2f[BOE_MEIZU20_NPROFILES] = {
+static const u8 boe_b5011a05_prof_0x2f[BOE_B5011A05_NPROFILES] = {
 	0x01, 0x02, 0x03, 0x04,
 };
 
 /* profile index for a refresh rate */
-static int boe_meizu20_profile_for_vrefresh(int vrefresh)
+static int boe_b5011a05_profile_for_vrefresh(int vrefresh)
 {
 	switch (vrefresh) {
 	case 60:
-		return BOE_MEIZU20_IDX_60;
+		return BOE_B5011A05_IDX_60;
 	case 90:
-		return BOE_MEIZU20_IDX_90;
+		return BOE_B5011A05_IDX_90;
 	case 144:
-		return BOE_MEIZU20_IDX_144;
+		return BOE_B5011A05_IDX_144;
 	default:
-		return BOE_MEIZU20_IDX_120;
+		return BOE_B5011A05_IDX_120;
 	}
 }
 
 /* Send vendor table entries [first, last), with entries 13 (0x91) and
  * 21 (0x2F) taken from @profile. */
-static int boe_meizu20_send_seq(struct boe_meizu20 *ctx, unsigned int first,
+static int boe_b5011a05_send_seq(struct boe_b5011a05 *ctx, unsigned int first,
 				unsigned int last, int profile)
 {
 	struct mipi_dsi_device *dsi = ctx->dsi;
 	unsigned int i;
 
-	for (i = first; i < last && i < ARRAY_SIZE(boe_meizu20_init_cmds); i++) {
-		const struct boe_meizu20_cmd *c = &boe_meizu20_init_cmds[i];
+	for (i = first; i < last && i < ARRAY_SIZE(boe_b5011a05_init_cmds); i++) {
+		const struct boe_b5011a05_cmd *c = &boe_b5011a05_init_cmds[i];
 		int ret;
 
 		if (i == 13 && c->data[0] == 0x91) {
 			ret = mipi_dsi_dcs_write(dsi, 0x91,
-						 boe_meizu20_prof_0x91[profile],
-						 sizeof(boe_meizu20_prof_0x91[0]));
+						 boe_b5011a05_prof_0x91[profile],
+						 sizeof(boe_b5011a05_prof_0x91[0]));
 		} else if (i == 21 && c->data[0] == 0x2f) {
 			ret = mipi_dsi_dcs_write(dsi, 0x2f,
-						 &boe_meizu20_prof_0x2f[profile], 1);
+						 &boe_b5011a05_prof_0x2f[profile], 1);
 		} else {
 			ret = mipi_dsi_dcs_write(dsi, c->data[0],
 						 c->len > 1 ? &c->data[1] : NULL,
@@ -415,9 +415,9 @@ static int boe_meizu20_send_seq(struct boe_meizu20 *ctx, unsigned int first,
 	return 0;
 }
 
-static int boe_meizu20_prepare(struct drm_panel *panel)
+static int boe_b5011a05_prepare(struct drm_panel *panel)
 {
-	struct boe_meizu20 *ctx = to_boe_meizu20(panel);
+	struct boe_b5011a05 *ctx = to_boe_b5011a05(panel);
 	int ret;
 
 	if (READ_ONCE(ctx->recovery_in_progress))
@@ -429,17 +429,17 @@ static int boe_meizu20_prepare(struct drm_panel *panel)
 		return ret;
 	usleep_range(2000, 3000);
 
-	ret = boe_meizu20_power_on(ctx);
+	ret = boe_b5011a05_power_on(ctx);
 	if (ret < 0)
 		return ret;
 
-	boe_meizu20_reset(ctx);
+	boe_b5011a05_reset(ctx);
 
 	return 0;
 }
 
 /* refresh rate of the mode currently being committed (0 = unknown) */
-static int boe_meizu20_current_vrefresh(struct boe_meizu20 *ctx)
+static int boe_b5011a05_current_vrefresh(struct boe_b5011a05 *ctx)
 {
 	struct drm_crtc *crtc;
 
@@ -453,15 +453,15 @@ static int boe_meizu20_current_vrefresh(struct boe_meizu20 *ctx)
 	return drm_mode_vrefresh(&crtc->state->mode);
 }
 
-static int boe_meizu20_enable_once(struct boe_meizu20 *ctx)
+static int boe_b5011a05_enable_once(struct boe_b5011a05 *ctx)
 {
 	struct device *dev = &ctx->dsi->dev;
 	struct drm_dsc_picture_parameter_set pps;
-	int profile = boe_meizu20_profile_for_vrefresh(
-				boe_meizu20_current_vrefresh(ctx));
+	int profile = boe_b5011a05_profile_for_vrefresh(
+				boe_b5011a05_current_vrefresh(ctx));
 	int ret;
 
-	ret = boe_meizu20_send_seq(ctx, 0, BOE_MEIZU20_SEQ_DSC_SPLIT, profile);
+	ret = boe_b5011a05_send_seq(ctx, 0, BOE_B5011A05_SEQ_DSC_SPLIT, profile);
 	if (ret < 0) {
 		dev_err(dev, "Failed to initialize panel (pre-DSC part): %d\n", ret);
 		return ret;
@@ -473,8 +473,8 @@ static int boe_meizu20_enable_once(struct boe_meizu20 *ctx)
 		return ret;
 	}
 
-	ret = boe_meizu20_send_seq(ctx, BOE_MEIZU20_SEQ_DSC_SPLIT,
-				   ARRAY_SIZE(boe_meizu20_init_cmds), profile);
+	ret = boe_b5011a05_send_seq(ctx, BOE_B5011A05_SEQ_DSC_SPLIT,
+				   ARRAY_SIZE(boe_b5011a05_init_cmds), profile);
 	if (ret < 0) {
 		dev_err(dev, "Failed to initialize panel (post-DSC part): %d\n", ret);
 		return ret;
@@ -507,18 +507,18 @@ static int boe_meizu20_enable_once(struct boe_meizu20 *ctx)
  * panel's vendor bit 0x80; check the standard bits so a vendor revision that
  * toggles bit 7 still passes.
  */
-#define BOE_MEIZU20_STATUS_CMD		0x0a
-#define BOE_MEIZU20_STATUS_MASK		0x1c
-#define BOE_MEIZU20_STATUS_EXPECTED	0x9c
-#define BOE_MEIZU20_ESD_INTERVAL_MS	5000
+#define BOE_B5011A05_STATUS_CMD		0x0a
+#define BOE_B5011A05_STATUS_MASK		0x1c
+#define BOE_B5011A05_STATUS_EXPECTED	0x9c
+#define BOE_B5011A05_ESD_INTERVAL_MS	5000
 
-static int boe_meizu20_read_status(struct boe_meizu20 *ctx, u8 *val)
+static int boe_b5011a05_read_status(struct boe_b5011a05 *ctx, u8 *val)
 {
 	unsigned long mode_flags = ctx->dsi->mode_flags;
 	int ret;
 
 	ctx->dsi->mode_flags |= MIPI_DSI_MODE_LPM;
-	ret = mipi_dsi_dcs_read(ctx->dsi, BOE_MEIZU20_STATUS_CMD, val, 1);
+	ret = mipi_dsi_dcs_read(ctx->dsi, BOE_B5011A05_STATUS_CMD, val, 1);
 	ctx->dsi->mode_flags = mode_flags;
 
 	if (ret < 0)
@@ -526,10 +526,10 @@ static int boe_meizu20_read_status(struct boe_meizu20 *ctx, u8 *val)
 	return 0;
 }
 
-static bool boe_meizu20_status_valid(int ret, u8 val)
+static bool boe_b5011a05_status_valid(int ret, u8 val)
 {
-	return ret == 0 && (val & BOE_MEIZU20_STATUS_MASK) ==
-				    (BOE_MEIZU20_STATUS_EXPECTED & BOE_MEIZU20_STATUS_MASK);
+	return ret == 0 && (val & BOE_B5011A05_STATUS_MASK) ==
+				    (BOE_B5011A05_STATUS_EXPECTED & BOE_B5011A05_STATUS_MASK);
 }
 
 /*
@@ -539,7 +539,7 @@ static bool boe_meizu20_status_valid(int ret, u8 val)
  *   aod-high-brightness = 51 0f fe
  *   aod-low-brightness  = 51 00 03
  */
-static int boe_meizu20_aod_enter(struct boe_meizu20 *ctx, int mode)
+static int boe_b5011a05_aod_enter(struct boe_b5011a05 *ctx, int mode)
 {
 	struct mipi_dsi_device *dsi = ctx->dsi;
 	unsigned long mode_flags = dsi->mode_flags;
@@ -559,7 +559,7 @@ static int boe_meizu20_aod_enter(struct boe_meizu20 *ctx, int mode)
 	return ret;
 }
 
-static int boe_meizu20_aod_exit(struct boe_meizu20 *ctx)
+static int boe_b5011a05_aod_exit(struct boe_b5011a05 *ctx)
 {
 	struct mipi_dsi_device *dsi = ctx->dsi;
 	unsigned long mode_flags = dsi->mode_flags;
@@ -579,10 +579,10 @@ static int boe_meizu20_aod_exit(struct boe_meizu20 *ctx)
 	return 0;
 }
 
-static void boe_meizu20_esd_work(struct work_struct *work)
+static void boe_b5011a05_esd_work(struct work_struct *work)
 {
-	struct boe_meizu20 *ctx = container_of(to_delayed_work(work),
-					       struct boe_meizu20, esd_work);
+	struct boe_b5011a05 *ctx = container_of(to_delayed_work(work),
+					       struct boe_b5011a05, esd_work);
 	struct device *dev = &ctx->dsi->dev;
 	u8 val = 0;
 	int ret;
@@ -591,12 +591,12 @@ static void boe_meizu20_esd_work(struct work_struct *work)
 		return;
 	if (READ_ONCE(ctx->recovery_in_progress)) {
 		schedule_delayed_work(&ctx->esd_work,
-				      msecs_to_jiffies(BOE_MEIZU20_ESD_INTERVAL_MS));
+				      msecs_to_jiffies(BOE_B5011A05_ESD_INTERVAL_MS));
 		return;
 	}
 
-	ret = boe_meizu20_read_status(ctx, &val);
-	if (boe_meizu20_status_valid(ret, val)) {
+	ret = boe_b5011a05_read_status(ctx, &val);
+	if (boe_b5011a05_status_valid(ret, val)) {
 		ctx->esd_failures = 0;
 	} else if (++ctx->esd_failures >= 2) {
 		ctx->esd_failures = 0;
@@ -612,14 +612,14 @@ static void boe_meizu20_esd_work(struct work_struct *work)
 
 	if (READ_ONCE(ctx->panel_enabled))
 		schedule_delayed_work(&ctx->esd_work,
-				      msecs_to_jiffies(BOE_MEIZU20_ESD_INTERVAL_MS));
+				      msecs_to_jiffies(BOE_B5011A05_ESD_INTERVAL_MS));
 }
 
 static ssize_t aod_mode_show(struct device *dev,
 			     struct device_attribute *attr, char *buf)
 {
 	struct mipi_dsi_device *dsi = to_mipi_dsi_device(dev);
-	struct boe_meizu20 *ctx = mipi_dsi_get_drvdata(dsi);
+	struct boe_b5011a05 *ctx = mipi_dsi_get_drvdata(dsi);
 
 	return sysfs_emit(buf, "%d\n", ctx->aod_mode);
 }
@@ -629,7 +629,7 @@ static ssize_t aod_mode_store(struct device *dev,
 			      size_t count)
 {
 	struct mipi_dsi_device *dsi = to_mipi_dsi_device(dev);
-	struct boe_meizu20 *ctx = mipi_dsi_get_drvdata(dsi);
+	struct boe_b5011a05 *ctx = mipi_dsi_get_drvdata(dsi);
 	int mode, ret;
 
 	ret = kstrtoint(buf, 10, &mode);
@@ -643,7 +643,7 @@ static ssize_t aod_mode_store(struct device *dev,
 
 	if (mode == 0) {
 		if (ctx->aod_mode != 0) {
-			ret = boe_meizu20_aod_exit(ctx);
+			ret = boe_b5011a05_aod_exit(ctx);
 			if (ret < 0)
 				return ret;
 			ctx->aod_mode = 0;
@@ -652,7 +652,7 @@ static ssize_t aod_mode_store(struct device *dev,
 		}
 	} else {
 		if (ctx->aod_mode == 0) {
-			ret = boe_meizu20_aod_enter(ctx, mode);
+			ret = boe_b5011a05_aod_enter(ctx, mode);
 			if (ret < 0)
 				return ret;
 		} else if (ctx->aod_mode != mode) {
@@ -671,16 +671,16 @@ static ssize_t aod_mode_store(struct device *dev,
 }
 static DEVICE_ATTR_RW(aod_mode);
 
-static struct attribute *boe_meizu20_attrs[] = {
+static struct attribute *boe_b5011a05_attrs[] = {
 	&dev_attr_aod_mode.attr,
 	NULL,
 };
-static const struct attribute_group boe_meizu20_attr_group = {
-	.attrs = boe_meizu20_attrs,
+static const struct attribute_group boe_b5011a05_attr_group = {
+	.attrs = boe_b5011a05_attrs,
 };
 
 /* LP backlight write with the usual first-write retry. */
-static int boe_meizu20_bl_write(struct mipi_dsi_device *dsi, u16 brightness)
+static int boe_b5011a05_bl_write(struct mipi_dsi_device *dsi, u16 brightness)
 {
 	unsigned long mode_flags = dsi->mode_flags;
 	unsigned int i;
@@ -697,16 +697,16 @@ static int boe_meizu20_bl_write(struct mipi_dsi_device *dsi, u16 brightness)
 	return ret;
 }
 
-static int boe_meizu20_enable(struct drm_panel *panel)
+static int boe_b5011a05_enable(struct drm_panel *panel)
 {
-	struct boe_meizu20 *ctx = to_boe_meizu20(panel);
+	struct boe_b5011a05 *ctx = to_boe_b5011a05(panel);
 	struct device *dev = &ctx->dsi->dev;
 	u8 power_mode = 0;
 	int ret;
 
-	boe_meizu20_panel_notify(BOE_MEIZU20_PANEL_UNBLANK);
+	boe_b5011a05_panel_notify(BOE_B5011A05_PANEL_UNBLANK);
 
-	ret = boe_meizu20_enable_once(ctx);
+	ret = boe_b5011a05_enable_once(ctx);
 	if (ret)
 		return ret;
 
@@ -721,9 +721,9 @@ static int boe_meizu20_enable(struct drm_panel *panel)
 	 * first pass after a panel reset is never answered by the DDIC
 	 * (-ENODATA); the recovery cycle and its second full pass are what
 	 * actually establishes the working session (old-chain r6/r7 evidence). */
-	ret = boe_meizu20_read_status(ctx, &power_mode);
+	ret = boe_b5011a05_read_status(ctx, &power_mode);
 	if (!ctx->recovery_scheduled &&
-	    !boe_meizu20_status_valid(ret, power_mode)) {
+	    !boe_b5011a05_status_valid(ret, power_mode)) {
 		ctx->recovery_scheduled = true;
 		dev_warn(dev,
 			 "cold enable power mode invalid (ret=%d, mode=0x%02x), scheduling display restart\n",
@@ -735,14 +735,14 @@ static int boe_meizu20_enable(struct drm_panel *panel)
 	 * panel is active and restart the display after two bad reads. */
 	ctx->esd_failures = 0;
 	schedule_delayed_work(&ctx->esd_work,
-			      msecs_to_jiffies(BOE_MEIZU20_ESD_INTERVAL_MS));
+			      msecs_to_jiffies(BOE_B5011A05_ESD_INTERVAL_MS));
 
 	return 0;
 }
 
-static int boe_meizu20_unprepare(struct drm_panel *panel)
+static int boe_b5011a05_unprepare(struct drm_panel *panel)
 {
-	struct boe_meizu20 *ctx = to_boe_meizu20(panel);
+	struct boe_b5011a05 *ctx = to_boe_b5011a05(panel);
 	struct device *dev = &ctx->dsi->dev;
 	unsigned long mode_flags;
 	int ret;
@@ -750,7 +750,7 @@ static int boe_meizu20_unprepare(struct drm_panel *panel)
 	if (READ_ONCE(ctx->recovery_in_progress))
 		return 0;
 
-	boe_meizu20_panel_notify(BOE_MEIZU20_PANEL_BLANK);
+	boe_b5011a05_panel_notify(BOE_B5011A05_PANEL_BLANK);
 
 	WRITE_ONCE(ctx->panel_enabled, false);
 	cancel_delayed_work_sync(&ctx->bl_work);
@@ -777,12 +777,12 @@ static int boe_meizu20_unprepare(struct drm_panel *panel)
 	 * (rails 5/5/10 + reset 10ms x3 + full ON table + PPS).
 	 */
 	gpiod_direction_output(ctx->reset_gpio, 1);
-	boe_meizu20_power_off(ctx);
+	boe_b5011a05_power_off(ctx);
 
 	return 0;
 }
 
-static const struct drm_display_mode boe_meizu20_modes[] = {
+static const struct drm_display_mode boe_b5011a05_modes[] = {
 	{
 		/* stock timing@2 (60Hz): h/v porches 50/16/50, 20/4/12. */
 		.clock = (1080 + 50 + 16 + 50) * (2400 + 20 + 4 + 12) * 60 / 1000,
@@ -846,10 +846,10 @@ static const struct drm_display_mode boe_meizu20_modes[] = {
 	},
 };
 
-static int boe_meizu20_get_modes(struct drm_panel *panel,
+static int boe_b5011a05_get_modes(struct drm_panel *panel,
 				 struct drm_connector *connector)
 {
-	struct boe_meizu20 *ctx = to_boe_meizu20(panel);
+	struct boe_b5011a05 *ctx = to_boe_b5011a05(panel);
 	unsigned int i;
 	int count = 0;
 
@@ -857,10 +857,10 @@ static int boe_meizu20_get_modes(struct drm_panel *panel,
 	connector->display_info.width_mm = 68;
 	connector->display_info.height_mm = 152;
 
-	for (i = 0; i < ARRAY_SIZE(boe_meizu20_modes); i++) {
+	for (i = 0; i < ARRAY_SIZE(boe_b5011a05_modes); i++) {
 		struct drm_display_mode *mode;
 
-		mode = drm_mode_duplicate(connector->dev, &boe_meizu20_modes[i]);
+		mode = drm_mode_duplicate(connector->dev, &boe_b5011a05_modes[i]);
 		if (!mode)
 			continue;
 
@@ -872,11 +872,11 @@ static int boe_meizu20_get_modes(struct drm_panel *panel,
 	return count;
 }
 
-static const struct drm_panel_funcs boe_meizu20_panel_funcs = {
-	.prepare = boe_meizu20_prepare,
-	.enable = boe_meizu20_enable,
-	.unprepare = boe_meizu20_unprepare,
-	.get_modes = boe_meizu20_get_modes,
+static const struct drm_panel_funcs boe_b5011a05_panel_funcs = {
+	.prepare = boe_b5011a05_prepare,
+	.enable = boe_b5011a05_enable,
+	.unprepare = boe_b5011a05_unprepare,
+	.get_modes = boe_b5011a05_get_modes,
 };
 
 /*
@@ -885,7 +885,7 @@ static const struct drm_panel_funcs boe_meizu20_panel_funcs = {
  * bl->props.brightness, so the retry work simply replays it; sysfs callers
  * (systemd-backlight) must not see a transient failure.
  */
-static void boe_meizu20_bl_defer(struct boe_meizu20 *ctx)
+static void boe_b5011a05_bl_defer(struct boe_b5011a05 *ctx)
 {
 	if (ctx->bl_retries++ >= 10) {
 		ctx->bl_retries = 0;
@@ -896,25 +896,25 @@ static void boe_meizu20_bl_defer(struct boe_meizu20 *ctx)
 	schedule_delayed_work(&ctx->bl_work, msecs_to_jiffies(100));
 }
 
-static void boe_meizu20_bl_work(struct work_struct *work)
+static void boe_b5011a05_bl_work(struct work_struct *work)
 {
-	struct boe_meizu20 *ctx = container_of(to_delayed_work(work),
-					       struct boe_meizu20, bl_work);
+	struct boe_b5011a05 *ctx = container_of(to_delayed_work(work),
+					       struct boe_b5011a05, bl_work);
 
 	if (!READ_ONCE(ctx->panel_enabled) || !ctx->panel.backlight)
 		return;
 	if (READ_ONCE(ctx->recovery_in_progress)) {
-		boe_meizu20_bl_defer(ctx);
+		boe_b5011a05_bl_defer(ctx);
 		return;
 	}
 
 	backlight_update_status(ctx->panel.backlight);
 }
 
-static int boe_meizu20_bl_update_status(struct backlight_device *bl)
+static int boe_b5011a05_bl_update_status(struct backlight_device *bl)
 {
 	struct mipi_dsi_device *dsi = bl_get_data(bl);
-	struct boe_meizu20 *ctx = mipi_dsi_get_drvdata(dsi);
+	struct boe_b5011a05 *ctx = mipi_dsi_get_drvdata(dsi);
 	u16 brightness = backlight_get_brightness(bl);
 	int ret;
 
@@ -922,7 +922,7 @@ static int boe_meizu20_bl_update_status(struct backlight_device *bl)
 	 * userspace slider then parks the screen black with no way back
 	 * (plasma re-asserts its stored value; observed 2026-10-03).  The
 	 * floor keeps the UI dim-visible; actual blanking is DPMS's job. */
-	brightness = max(brightness, (u16)BOE_MEIZU20_BL_MIN_BRIGHTNESS);
+	brightness = max(brightness, (u16)BOE_B5011A05_BL_MIN_BRIGHTNESS);
 
 	/* The panel is powered off by DPMS blanking; a DCS write over a
 	 * dead link wedges the DSI host.  Backlight state is restored by
@@ -935,20 +935,20 @@ static int boe_meizu20_bl_update_status(struct backlight_device *bl)
 	/* Never talk to the DSI link while the recovery replay is running;
 	 * enable() will restore the cached brightness once it settles. */
 	if (READ_ONCE(ctx->recovery_in_progress)) {
-		boe_meizu20_bl_defer(ctx);
+		boe_b5011a05_bl_defer(ctx);
 		return 0;
 	}
 
 	/* Our DSI host times out HS command writes early in the enable
 	 * path; command-mode panels accept DCS in LP.  The first write after
 	 * a DPMS cycle can additionally race the DPU's first command-mode
-	 * frame transfer.  Retry in boe_meizu20_bl_write(); if it still
+	 * frame transfer.  Retry in boe_b5011a05_bl_write(); if it still
 	 * times out, defer via the workqueue instead of failing the write. */
-	ret = boe_meizu20_bl_write(dsi, brightness);
+	ret = boe_b5011a05_bl_write(dsi, brightness);
 	if (ret < 0) {
 		dev_dbg(&dsi->dev, "brightness %u not applied (%d), retrying\n",
 			brightness, ret);
-		boe_meizu20_bl_defer(ctx);
+		boe_b5011a05_bl_defer(ctx);
 		return 0;
 	}
 
@@ -956,12 +956,12 @@ static int boe_meizu20_bl_update_status(struct backlight_device *bl)
 	return 0;
 }
 
-static const struct backlight_ops boe_meizu20_bl_ops = {
-	.update_status = boe_meizu20_bl_update_status,
+static const struct backlight_ops boe_b5011a05_bl_ops = {
+	.update_status = boe_b5011a05_bl_update_status,
 };
 
 static struct backlight_device *
-boe_meizu20_create_backlight(struct mipi_dsi_device *dsi)
+boe_b5011a05_create_backlight(struct mipi_dsi_device *dsi)
 {
 	struct device *dev = &dsi->dev;
 	const struct backlight_properties props = {
@@ -973,24 +973,24 @@ boe_meizu20_create_backlight(struct mipi_dsi_device *dsi)
 	};
 
 	return devm_backlight_device_register(dev, dev_name(dev), dev, dsi,
-					      &boe_meizu20_bl_ops, &props);
+					      &boe_b5011a05_bl_ops, &props);
 }
 
-static int boe_meizu20_probe(struct mipi_dsi_device *dsi)
+static int boe_b5011a05_probe(struct mipi_dsi_device *dsi)
 {
 	struct device *dev = &dsi->dev;
-	struct boe_meizu20 *ctx;
+	struct boe_b5011a05 *ctx;
 	int ret;
 
-	ctx = devm_drm_panel_alloc(dev, struct boe_meizu20, panel,
-				   &boe_meizu20_panel_funcs,
+	ctx = devm_drm_panel_alloc(dev, struct boe_b5011a05, panel,
+				   &boe_b5011a05_panel_funcs,
 				   DRM_MODE_CONNECTOR_DSI);
 	if (IS_ERR(ctx))
 		return PTR_ERR(ctx);
 
 	ret = devm_regulator_bulk_get_const(&dsi->dev,
-					    ARRAY_SIZE(boe_meizu20_supplies),
-					    boe_meizu20_supplies,
+					    ARRAY_SIZE(boe_b5011a05_supplies),
+					    boe_b5011a05_supplies,
 					    &ctx->supplies);
 	if (ret < 0)
 		return ret;
@@ -1001,10 +1001,10 @@ static int boe_meizu20_probe(struct mipi_dsi_device *dsi)
 				     "Failed to get reset-gpios\n");
 
 	ctx->dsi = dsi;
-	INIT_DELAYED_WORK(&ctx->recovery_work, boe_meizu20_recovery_work);
-	INIT_DELAYED_WORK(&ctx->bl_work, boe_meizu20_bl_work);
-	INIT_DELAYED_WORK(&ctx->esd_work, boe_meizu20_esd_work);
-	ctx->cur_profile = BOE_MEIZU20_IDX_120;
+	INIT_DELAYED_WORK(&ctx->recovery_work, boe_b5011a05_recovery_work);
+	INIT_DELAYED_WORK(&ctx->bl_work, boe_b5011a05_bl_work);
+	INIT_DELAYED_WORK(&ctx->esd_work, boe_b5011a05_esd_work);
+	ctx->cur_profile = BOE_B5011A05_IDX_120;
 	mipi_dsi_set_drvdata(dsi, ctx);
 
 	dsi->lanes = 4;
@@ -1019,12 +1019,12 @@ static int boe_meizu20_probe(struct mipi_dsi_device *dsi)
 
 	ctx->panel.prepare_prev_first = true;
 
-	ctx->panel.backlight = boe_meizu20_create_backlight(dsi);
+	ctx->panel.backlight = boe_b5011a05_create_backlight(dsi);
 	if (IS_ERR(ctx->panel.backlight))
 		return dev_err_probe(dev, PTR_ERR(ctx->panel.backlight),
 				     "Failed to create backlight\n");
 
-	ret = devm_device_add_group(dev, &boe_meizu20_attr_group);
+	ret = devm_device_add_group(dev, &boe_b5011a05_attr_group);
 	if (ret)
 		return dev_err_probe(dev, ret, "Failed to add sysfs attributes\n");
 
@@ -1053,9 +1053,9 @@ static int boe_meizu20_probe(struct mipi_dsi_device *dsi)
 	return 0;
 }
 
-static void boe_meizu20_remove(struct mipi_dsi_device *dsi)
+static void boe_b5011a05_remove(struct mipi_dsi_device *dsi)
 {
-	struct boe_meizu20 *ctx = mipi_dsi_get_drvdata(dsi);
+	struct boe_b5011a05 *ctx = mipi_dsi_get_drvdata(dsi);
 	int ret;
 
 	cancel_delayed_work_sync(&ctx->recovery_work);
@@ -1069,21 +1069,21 @@ static void boe_meizu20_remove(struct mipi_dsi_device *dsi)
 	drm_panel_remove(&ctx->panel);
 }
 
-static const struct of_device_id boe_meizu20_of_match[] = {
-	{ .compatible = "boe,meizu20-amoled-fhd" },
+static const struct of_device_id boe_b5011a05_of_match[] = {
+	{ .compatible = "boe,b5011a05" },
 	{ /* sentinel */ }
 };
-MODULE_DEVICE_TABLE(of, boe_meizu20_of_match);
+MODULE_DEVICE_TABLE(of, boe_b5011a05_of_match);
 
-static struct mipi_dsi_driver boe_meizu20_driver = {
-	.probe = boe_meizu20_probe,
-	.remove = boe_meizu20_remove,
+static struct mipi_dsi_driver boe_b5011a05_driver = {
+	.probe = boe_b5011a05_probe,
+	.remove = boe_b5011a05_remove,
 	.driver = {
-		.name = "panel-boe-meizu20",
-		.of_match_table = boe_meizu20_of_match,
+		.name = "panel-boe-b5011a05",
+		.of_match_table = boe_b5011a05_of_match,
 	},
 };
-module_mipi_dsi_driver(boe_meizu20_driver);
+module_mipi_dsi_driver(boe_b5011a05_driver);
 
 MODULE_AUTHOR("ri");
 MODULE_DESCRIPTION("DRM panel driver for BOE B5011A05 (Meizu 20 m2381)");

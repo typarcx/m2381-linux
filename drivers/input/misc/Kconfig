@@ -151,7 +151,7 @@ config INPUT_AW8697
 
 config INPUT_MEIZU_CS_PRESS
 	tristate "Meizu CS M68 force-touch sensor"
-	depends on I2C && GPIOLIB && REGULATOR && DRM_PANEL_BOE_MEIZU20
+	depends on I2C && GPIOLIB && REGULATOR && DRM_PANEL_BOE_B5011A05
 	select REGMAP_I2C
 	help
 	  Say Y here to support the Meizu CS M68 force-touch sensor.

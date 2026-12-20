@@ -20,7 +20,7 @@
 #include <linux/regulator/consumer.h>
 #include <linux/slab.h>
 #include <linux/workqueue.h>
-#include <linux/boe_meizu20_panel.h>
+#include <linux/boe_b5011a05_panel.h>
 
 #define CS_PRESS_READY_REG	0x20
 #define CS_PRESS_DATA_REG	0x21
@@ -240,13 +240,13 @@ static int meizu_cs_press_panel_event(struct notifier_block *nb,
 		container_of(nb, struct meizu_cs_press, panel_notifier);
 
 	switch (event) {
-	case BOE_MEIZU20_PANEL_BLANK:
-	case BOE_MEIZU20_PANEL_BLANK_LP:
+	case BOE_B5011A05_PANEL_BLANK:
+	case BOE_B5011A05_PANEL_BLANK_LP:
 		mutex_lock(&press->power_lock);
 		press->panel_blanked = true;
 		mutex_unlock(&press->power_lock);
 		break;
-	case BOE_MEIZU20_PANEL_UNBLANK:
+	case BOE_B5011A05_PANEL_UNBLANK:
 		mutex_lock(&press->power_lock);
 		press->panel_blanked = false;
 		mutex_unlock(&press->power_lock);
@@ -271,7 +271,7 @@ static void meizu_cs_press_unregister_panel_notifier(void *data)
 	struct meizu_cs_press *press = data;
 	int ret;
 
-	ret = boe_meizu20_panel_unregister_notifier(&press->panel_notifier);
+	ret = boe_b5011a05_panel_unregister_notifier(&press->panel_notifier);
 	if (ret)
 		dev_warn(press->dev, "failed to unregister panel notifier: %d\n",
 			 ret);
@@ -393,7 +393,7 @@ static int meizu_cs_press_probe(struct i2c_client *client)
 		return ret;
 
 	press->panel_notifier.notifier_call = meizu_cs_press_panel_event;
-	ret = boe_meizu20_panel_register_notifier(&press->panel_notifier);
+	ret = boe_b5011a05_panel_register_notifier(&press->panel_notifier);
 	if (ret)
 		return dev_err_probe(dev, ret,
 				     "failed to register panel notifier\n");
