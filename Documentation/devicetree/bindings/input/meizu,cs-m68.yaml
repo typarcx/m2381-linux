@@ -30,6 +30,13 @@ properties:
   enable-gpios:
     maxItems: 1
 
+  panel:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description:
+      Phandle to the panel this sensor follows for power sequencing. The
+      sensor is powered on after the panel is enabled and powered off before
+      the panel is disabled.
+
   vdd-2v8-supply: true
 
   pinctrl-names:
@@ -44,6 +51,7 @@ required:
   - interrupts
   - irq-gpios
   - enable-gpios
+  - panel
   - vdd-2v8-supply
   - pinctrl-names
   - pinctrl-0
@@ -54,6 +62,10 @@ examples:
   - |
     #include <dt-bindings/gpio/gpio.h>
     #include <dt-bindings/interrupt-controller/irq.h>
+
+    display_panel: panel {
+        compatible = "boe,b5011a05";
+    };
 
     i2c {
         #address-cells = <1>;
@@ -66,6 +78,7 @@ examples:
             interrupts = <89 IRQ_TYPE_EDGE_BOTH>;
             irq-gpios = <&tlmm 89 GPIO_ACTIVE_LOW>;
             enable-gpios = <&tlmm 97 GPIO_ACTIVE_HIGH>;
+            panel = <&display_panel>;
             vdd-2v8-supply = <&vreg_bob1>;
             pinctrl-names = "default";
             pinctrl-0 = <&cs_press_irq_default>;
