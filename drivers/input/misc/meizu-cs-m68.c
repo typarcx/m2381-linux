@@ -68,7 +68,7 @@ static int meizu_cs_m68_hw_init(struct meizu_cs_m68 *press)
 	unsigned int value;
 	int ret;
 
-	msleep(10);
+	usleep_range(10000, 12000);
 
 	ret = regmap_read(press->regmap, 0x00, &value);
 	if (ret)
@@ -78,7 +78,7 @@ static int meizu_cs_m68_hw_init(struct meizu_cs_m68 *press)
 	if (ret)
 		return ret;
 
-	msleep(10);
+	usleep_range(10000, 12000);
 
 	return 0;
 }
@@ -186,7 +186,7 @@ static int meizu_cs_m68_set_panel_power_locked(
 		cancel_delayed_work_sync(&press->pressure_work);
 		meizu_cs_m68_update_state(press, false);
 		gpiod_set_value_cansleep(press->enable_gpio, 0);
-		msleep(10);
+		usleep_range(10000, 12000);
 		if (press->irq_enabled) {
 			disable_irq_nosync(client->irq);
 			press->irq_enabled = false;
