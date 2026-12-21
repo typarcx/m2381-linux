@@ -29,6 +29,8 @@
 #include <linux/input.h>
 #include <linux/input/mt.h>
 #include <linux/input/touchscreen.h>
+#include <linux/module.h>
+#include <linux/moduleparam.h>
 #include <linux/property.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
@@ -43,6 +45,41 @@
 
 #define GOODIX_BERLIN_TOUCH_EVENT		BIT(7)
 #define GOODIX_BERLIN_REQUEST_EVENT		BIT(6)
+#define GOODIX_BERLIN_GESTURE_EVENT		BIT(5)
+
+#define GOODIX_BERLIN_CMD_LEN		6
+#define GOODIX_BERLIN_CMD_GESTURE	0xA6	/* enter gesture mode (Berlin D) */
+#define GOODIX_BERLIN_CMD_ACK_OK	0x80
+
+/* Gesture bitmap understood by the Berlin firmware (goodix_ts_core.h) */
+#define GOODIX_BERLIN_GESTURE_DOUBLE_TAP	BIT(7)
+#define GOODIX_BERLIN_GESTURE_SLIDE_UP		BIT(8)
+#define GOODIX_BERLIN_GESTURE_SLIDE_DOWN	BIT(9)
+#define GOODIX_BERLIN_GESTURE_SLIDE_LEFT	BIT(10)
+#define GOODIX_BERLIN_GESTURE_SLIDE_RIGHT	BIT(11)
+#define GOODIX_BERLIN_GESTURE_SINGLE_TAP	BIT(12)
+#define GOODIX_BERLIN_GESTURE_FOD_PRESS		BIT(13)
+
+/* Gesture event codes returned in event buffer[4] */
+#define GOODIX_BERLIN_GESTURE_CODE_DOUBLE_TAP	0xCC
+#define GOODIX_BERLIN_GESTURE_CODE_SINGLE_TAP	0x4C
+#define GOODIX_BERLIN_GESTURE_CODE_FOD_DOWN	0x46
+#define GOODIX_BERLIN_GESTURE_CODE_FOD_UP	0x55
+#define GOODIX_BERLIN_GESTURE_CODE_SLIDE_UP	0xBA
+#define GOODIX_BERLIN_GESTURE_CODE_SLIDE_DOWN	0xAB
+#define GOODIX_BERLIN_GESTURE_CODE_SLIDE_LEFT	0xAA
+#define GOODIX_BERLIN_GESTURE_CODE_SLIDE_RIGHT	0xBB
+
+/*
+ * v42: gesture bitmap the chip listens for while suspended.  Only these
+ * gestures assert INT (gpio25) and wake the SoC; ordinary touches in a
+ * pocket are evaluated by the firmware and ignored.  Default: double tap.
+ * Set to 0 to use chip sleep mode instead (no touch wakeup at all).
+ */
+static unsigned int gesture_mask = GOODIX_BERLIN_GESTURE_DOUBLE_TAP;
+module_param(gesture_mask, uint, 0644);
+MODULE_PARM_DESC(gesture_mask,
+		 "Goodix Berlin wake gesture bitmap (0 = sleep mode, default double tap 0x80)");
 #define GOODIX_BERLIN_TOUCH_COUNT_MASK		GENMASK(3, 0)
 
 #define GOODIX_BERLIN_REQUEST_CODE_RESET	3
@@ -174,10 +211,16 @@ struct goodix_berlin_core {
 
 	/* Runtime parameters extracted from IC_INFO buffer  */
 	u32 touch_data_addr;
+	u32 cmd_addr;
 
 	const struct goodix_berlin_ic_data *ic_data;
 
 	struct goodix_berlin_event event;
+
+	/* v41: true when the chip is in gesture mode as a wakeup source */
+	bool wake_armed;
+	/* v42: true when suspend left the rails on (gesture or sleep mode) */
+	bool suspended_lp;
 };
 
 static bool goodix_berlin_checksum_valid(const u8 *data, int size)
@@ -316,6 +359,180 @@ static void goodix_berlin_power_off(struct goodix_berlin_core *cd)
 	regulator_disable(cd->vddio);
 }
 
+/* Bring the chip back from gesture/sleep mode with the rails left on. */
+static int goodix_berlin_reset_and_confirm(struct goodix_berlin_core *cd)
+{
+	int error;
+
+	gpiod_set_value_cansleep(cd->reset_gpio, 1);
+	usleep_range(2000, 2100);
+	gpiod_set_value_cansleep(cd->reset_gpio, 0);
+	usleep_range(50000, 50100);
+
+	error = goodix_berlin_dev_confirm(cd);
+	if (error) {
+		dev_err(cd->dev, "re-confirm after reset failed: %d\n", error);
+		return error;
+	}
+
+	msleep(GOODIX_BERLIN_NORMAL_RESET_DELAY_MS);
+	return 0;
+}
+
+/* Send a 6-byte host command through the 16-byte command mailbox. */
+static int goodix_berlin_send_cmd(struct goodix_berlin_core *cd, u8 cmd,
+				  u16 data)
+{
+	u8 buf[16] = { };
+	u8 ack[16] = { };
+	u16 csum;
+	int retry, i, error;
+
+	buf[2] = GOODIX_BERLIN_CMD_LEN;
+	buf[3] = cmd;
+	buf[4] = data & 0xff;
+	buf[5] = data >> 8;
+	/* checksum covers buf[2..5], little endian at buf[6..7] */
+	csum = buf[2] + buf[3] + buf[4] + buf[5];
+	buf[6] = csum & 0xff;
+	buf[7] = csum >> 8;
+
+	for (retry = 0; retry < 6; retry++) {
+		error = regmap_raw_write(cd->regmap, cd->cmd_addr, buf,
+					 sizeof(buf));
+		if (error)
+			return error;
+
+		for (i = 0; i < 6; i++) {
+			error = regmap_raw_read(cd->regmap, cd->cmd_addr, ack,
+						sizeof(ack));
+			if (error)
+				return error;
+			if (ack[1] == GOODIX_BERLIN_CMD_ACK_OK) {
+				msleep(20);
+				return 0;
+			}
+			if (ack[1] == 0x00 || ack[1] == 0x02) {
+				usleep_range(1000, 1100);
+				continue;
+			}
+			if (ack[1] == 0x03)
+				usleep_range(10000, 11000);
+			usleep_range(1000, 1100);
+			break;
+		}
+	}
+
+	dev_err(cd->dev, "cmd 0x%02x no ack, last state=0x%02x ack=0x%02x\n",
+		cmd, ack[0], ack[1]);
+	return -ETIMEDOUT;
+}
+
+static int goodix_berlin_enter_gesture(struct goodix_berlin_core *cd)
+{
+	/* firmware wants the complement of the enabled gesture bitmap */
+	u16 mask = ~(u16)gesture_mask;
+
+	return goodix_berlin_send_cmd(cd, GOODIX_BERLIN_CMD_GESTURE, mask);
+}
+
+static int goodix_berlin_enter_sleep(struct goodix_berlin_core *cd)
+{
+	static const u8 sleep_cmd[6] = { 0x00, 0x00, 0x04, 0x84, 0x88, 0x00 };
+
+	return regmap_raw_write(cd->regmap, cd->cmd_addr, sleep_cmd,
+				sizeof(sleep_cmd));
+}
+
+/* Read the event that woke us from gesture mode; returns gesture code or 0. */
+static u8 goodix_berlin_read_gesture(struct goodix_berlin_core *cd)
+{
+	u8 buf[GOODIX_BERLIN_HEADER_SIZE + 16];
+	u8 code;
+	int error;
+
+	error = regmap_raw_read(cd->regmap, cd->touch_data_addr, buf,
+				sizeof(buf));
+	if (error) {
+		dev_warn(cd->dev, "failed to read wake event: %d\n", error);
+		return 0;
+	}
+
+	dev_info(cd->dev, "diag wake: event status=0x%02x type=0x%02x\n",
+		 buf[0], buf[2]);
+
+	if (!(buf[0] & GOODIX_BERLIN_GESTURE_EVENT))
+		return 0;
+
+	code = buf[4];
+	dev_info(cd->dev, "diag wake: gesture code=0x%02x data=%*ph\n",
+		 code, 8, &buf[8]);
+
+	/* drop the pending event on the chip */
+	regmap_write(cd->regmap, cd->touch_data_addr, 0);
+
+	return code;
+}
+
+static void goodix_berlin_report_gesture(struct goodix_berlin_core *cd, u8 code)
+{
+	u32 mask;
+	const char *name;
+
+	switch (code) {
+	case GOODIX_BERLIN_GESTURE_CODE_DOUBLE_TAP:
+		name = "DOUBLE-TAP";
+		mask = GOODIX_BERLIN_GESTURE_DOUBLE_TAP;
+		break;
+	case GOODIX_BERLIN_GESTURE_CODE_SINGLE_TAP:
+		name = "SINGLE-TAP";
+		mask = GOODIX_BERLIN_GESTURE_SINGLE_TAP;
+		break;
+	case GOODIX_BERLIN_GESTURE_CODE_FOD_DOWN:
+		name = "FOD-DOWN";
+		mask = GOODIX_BERLIN_GESTURE_FOD_PRESS;
+		break;
+	case GOODIX_BERLIN_GESTURE_CODE_FOD_UP:
+		name = "FOD-UP";
+		mask = GOODIX_BERLIN_GESTURE_FOD_PRESS;
+		break;
+	case GOODIX_BERLIN_GESTURE_CODE_SLIDE_UP:
+		name = "SLIDE-UP";
+		mask = GOODIX_BERLIN_GESTURE_SLIDE_UP;
+		break;
+	case GOODIX_BERLIN_GESTURE_CODE_SLIDE_DOWN:
+		name = "SLIDE-DOWN";
+		mask = GOODIX_BERLIN_GESTURE_SLIDE_DOWN;
+		break;
+	case GOODIX_BERLIN_GESTURE_CODE_SLIDE_LEFT:
+		name = "SLIDE-LEFT";
+		mask = GOODIX_BERLIN_GESTURE_SLIDE_LEFT;
+		break;
+	case GOODIX_BERLIN_GESTURE_CODE_SLIDE_RIGHT:
+		name = "SLIDE-RIGHT";
+		mask = GOODIX_BERLIN_GESTURE_SLIDE_RIGHT;
+		break;
+	default:
+		name = "UNKNOWN";
+		mask = 0;
+		break;
+	}
+
+	dev_info(cd->dev, "wake gesture: %s (0x%02x, enabled=%s)\n",
+		 name, code, (gesture_mask & mask) ? "yes" : "no");
+
+	if (!(gesture_mask & mask))
+		return;
+
+	if (mask == GOODIX_BERLIN_GESTURE_DOUBLE_TAP ||
+	    mask == GOODIX_BERLIN_GESTURE_SINGLE_TAP) {
+		input_report_key(cd->input_dev, KEY_WAKEUP, 1);
+		input_sync(cd->input_dev);
+		input_report_key(cd->input_dev, KEY_WAKEUP, 0);
+		input_sync(cd->input_dev);
+	}
+}
+
 static int goodix_berlin_read_version(struct goodix_berlin_core *cd)
 {
 	int error;
@@ -368,6 +585,7 @@ static int goodix_berlin_parse_ic_info(struct goodix_berlin_core *cd,
 
 	misc = (struct goodix_berlin_ic_info_misc *)&data[offset];
 	cd->touch_data_addr = le32_to_cpu(misc->touch_data_addr);
+	cd->cmd_addr = le32_to_cpu(misc->cmd_addr);
 
 	return 0;
 
@@ -539,6 +757,15 @@ static irqreturn_t goodix_berlin_irq(int irq, void *data)
 	int error;
 
 	/*
+	 * v41: if this IRQ is what woke the system, the I2C controller has not
+	 * resumed yet (geni runtime resume returns -EACCES at this point).  Do
+	 * not touch the bus here; the wake tap is consumed by the resume path
+	 * and the next touch will raise a fresh edge once we are running.
+	 */
+	if (cd->wake_armed)
+		return IRQ_HANDLED;
+
+	/*
 	 * First, read buffer with space for 2 touch events:
 	 * - GOODIX_BERLIN_HEADER_SIZE = 8 bytes
 	 * - GOODIX_BERLIN_TOUCH_SIZE * 2 = 16 bytes
@@ -639,6 +866,8 @@ static int goodix_berlin_input_dev_config(struct goodix_berlin_core *cd,
 
 	input_dev->id = *id;
 
+	input_set_capability(cd->input_dev, EV_KEY, KEY_WAKEUP);
+
 	input_set_abs_params(cd->input_dev, ABS_MT_POSITION_X,
 			     0, SZ_64K - 1, 0, 0);
 	input_set_abs_params(cd->input_dev, ABS_MT_POSITION_Y,
@@ -670,17 +899,92 @@ static int goodix_berlin_input_dev_config(struct goodix_berlin_core *cd,
 static int goodix_berlin_suspend(struct device *dev)
 {
 	struct goodix_berlin_core *cd = dev_get_drvdata(dev);
+	int error;
 
+	if (!device_may_wakeup(dev)) {
+		cd->wake_armed = false;
+		cd->suspended_lp = false;
+		disable_irq(cd->irq);
+		goodix_berlin_power_off(cd);
+		return 0;
+	}
+
+	/*
+	 * v42: put the chip itself into gesture/low-power mode instead of
+	 * leaving it in normal scan mode.  Only the configured gestures
+	 * assert INT (gpio25) and wake the system; ordinary touches are
+	 * ignored by firmware, so a pocketed phone no longer wakes up.
+	 */
 	disable_irq(cd->irq);
-	goodix_berlin_power_off(cd);
 
+	if (gesture_mask && cd->cmd_addr) {
+		error = goodix_berlin_enter_gesture(cd);
+		if (!error) {
+			error = enable_irq_wake(cd->irq);
+			if (error)
+				dev_warn(cd->dev,
+					 "enable_irq_wake failed: %d\n", error);
+			cd->wake_armed = true;
+			cd->suspended_lp = true;
+			enable_irq(cd->irq);
+			dev_info(cd->dev,
+				 "diag wake: gesture mode armed mask=0x%04x (irq wake err=%d)\n",
+				 gesture_mask, error);
+			return 0;
+		}
+		dev_err(cd->dev, "gesture cmd failed: %d, trying sleep mode\n",
+			error);
+	}
+
+	if (cd->cmd_addr) {
+		error = goodix_berlin_enter_sleep(cd);
+		cd->wake_armed = false;
+		cd->suspended_lp = true;
+		/* IRQ stays disabled and rails stay on; reset restores chip */
+		dev_info(cd->dev,
+			 "diag wake: sleep mode cmd ret=%d (no touch wakeup)\n",
+			 error);
+		return 0;
+	}
+
+	/* cmd_addr always comes from IC_INFO; keep v41 behaviour if not */
+	cd->wake_armed = true;
+	cd->suspended_lp = true;
+	error = enable_irq_wake(cd->irq);
+	enable_irq(cd->irq);
+	dev_warn(cd->dev, "diag wake: no cmd addr, keep-on fallback (err=%d)\n",
+		 error);
 	return 0;
 }
 
 static int goodix_berlin_resume(struct device *dev)
 {
 	struct goodix_berlin_core *cd = dev_get_drvdata(dev);
+	u8 gesture = 0;
 	int error;
+
+	if (cd->wake_armed) {
+		cd->wake_armed = false;
+		disable_irq_wake(cd->irq);
+		gesture = goodix_berlin_read_gesture(cd);
+		error = goodix_berlin_reset_and_confirm(cd);
+		dev_info(cd->dev,
+			 "diag wake: resumed from gesture mode, gesture=0x%02x reset_err=%d\n",
+			 gesture, error);
+		if (gesture)
+			goodix_berlin_report_gesture(cd, gesture);
+		return 0;
+	}
+
+	if (cd->suspended_lp) {
+		cd->suspended_lp = false;
+		error = goodix_berlin_reset_and_confirm(cd);
+		enable_irq(cd->irq);
+		dev_info(cd->dev,
+			 "diag wake: resumed from sleep mode, reset_err=%d\n",
+			 error);
+		return 0;
+	}
 
 	error = goodix_berlin_power_on(cd);
 	if (error)
@@ -816,6 +1120,10 @@ int goodix_berlin_probe(struct device *dev, int irq, const struct input_id *id,
 	}
 
 	dev_set_drvdata(dev, cd);
+
+	error = device_init_wakeup(dev, true);
+	if (error)
+		dev_warn(dev, "device_init_wakeup failed: %d\n", error);
 
 	dev_dbg(dev, "Goodix Berlin %s Touchscreen Controller",
 		cd->fw_version.patch_pid);
