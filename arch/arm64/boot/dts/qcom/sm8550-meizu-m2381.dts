@@ -1097,16 +1097,34 @@
 	status = "disabled";
 };
 
+&tlmm {
+	/* TLMM defaults gpio44/45 to pull-down; the open-drain i2c bus needs
+	 * bias-pull-up or the lines sit low and the Goodix IC reads back 0x00. */
+	ts_i2c_gpio_sda: ts-i2c-gpio-sda-state {
+		pins = "gpio44";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+
+	ts_i2c_gpio_scl: ts-i2c-gpio-scl-state {
+		pins = "gpio45";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+};
+
 / {
-	/* No labels/pinctrl here on purpose: keep the DTB at 619 natural symbols.
-	 * gpiolib switches gpio44/gpio45 to GPIO function on request. */
-	i2c-ts-gpio {
+	i2c_ts_gpio: i2c-ts-gpio {
 		compatible = "i2c-gpio";
 		sda-gpios = <&tlmm 44 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
 		scl-gpios = <&tlmm 45 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
-		i2c-gpio,delay-us = <3>;
+		i2c-gpio,delay-us = <10>;
 		#address-cells = <1>;
 		#size-cells = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&ts_i2c_gpio_sda>, <&ts_i2c_gpio_scl>;
 
 		touchscreen@5d {
 			compatible = "goodix,gt9916";
