@@ -303,6 +303,11 @@ static int msm_config_reg(struct msm_pinctrl *pctrl,
 			*mask |= BIT(g->i2c_pull_bit) >> *bit;
 		break;
 	case PIN_CONFIG_DRIVE_OPEN_DRAIN:
+		/* Most TLMM designs have no open-drain bit; od_bit stays 0.
+		 * Report it unsupported so gpiolib falls back to software
+		 * open-drain emulation instead of clobbering pull bit 0. */
+		if (!g->od_bit)
+			return -ENOTSUPP;
 		*bit = g->od_bit;
 		*mask = 1;
 		break;
