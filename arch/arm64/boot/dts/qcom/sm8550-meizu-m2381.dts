@@ -1091,12 +1091,10 @@
 };
 
 &i2c4 {
-	/* v39: drive Goodix Berlin over the hardware QUP (QUPV3_1_SE4 / a90000),
-	 * which is the stock wiring. qup_i2c4_data_clk maps gpio44/45 with
-	 * function=qup1_se4 + bias-pull-up. Drop GPI DMA so the controller uses
-	 * FIFO mode (force_fifo_se=0xa90000), avoiding the GPI BUS_PROTO abort. */
-	/delete-property/ dmas;
-	/delete-property/ dma-names;
+	/* v40: Goodix touch on QUPV3_1_SE4 (a90000), the stock wiring
+	 * (qup_i2c4_data_clk maps gpio44/45 to qup1_se4 with pull-up).
+	 * SE4 reports FIFO_IF_DISABLE=1, so keep the mainline GPI DMA channels
+	 * (gpi_dma1 ch4) and let geni_i2c run in GPI DMA mode as stock does. */
 	clock-frequency = <400000>;
 	status = "okay";
 
@@ -1111,7 +1109,12 @@
 		interrupts = <25 IRQ_TYPE_EDGE_FALLING>;
 		reset-gpios = <&tlmm 24 GPIO_ACTIVE_LOW>;
 
-		avdd-supply = <&vreg_l14b_3p2>;
+		/* v40: the MP board (OEM DTBO f1..f9 fragment@87, goodix,brl-d)
+		 * powers the touch IC from L12B (iovdd 1.8V) and L9B (avdd
+		 * ~2.96-3.0V), NOT L14B: the gt9916/QTS fragment@19 that names
+		 * L14B is overridden by fragment@87 in the shipped DTBO. With
+		 * L14B the core stays unpowered and the IC clamps SDA low. */
+		avdd-supply = <&vreg_l9b_2p9>;
 		vddio-supply = <&vreg_l12b_1p8>;
 
 		touchscreen-size-x = <1080>;

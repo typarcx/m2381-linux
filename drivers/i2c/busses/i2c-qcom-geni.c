@@ -152,9 +152,9 @@ struct geni_i2c_err_log {
 	const char *msg;
 };
 
-/* v39: default to QUPV3_1_SE4 (a90000) so the Goodix touch i2c bus uses
- * FIFO mode out of the box; GPI DMA on this SE aborts with BUS_PROTO. */
-static u64 force_fifo_se = 0xa90000;
+/* v40: optional override to force FIFO mode on one SE.  SE4 reports
+ * FIFO_IF_DISABLE=1, so default 0 (use the normal GPI DMA path). */
+static u64 force_fifo_se;
 module_param(force_fifo_se, ullong, 0644);
 MODULE_PARM_DESC(force_fifo_se, "Physical SE base address to force FIFO mode on (e.g. 0xa90000)");
 
