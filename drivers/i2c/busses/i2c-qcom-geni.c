@@ -11,6 +11,7 @@
 #include <linux/dma/qcom-gpi-dma.h>
 #include <linux/err.h>
 #include <linux/i2c.h>
+#include <linux/moduleparam.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
 #include <linux/module.h>
@@ -71,6 +72,7 @@ enum geni_i2c_err_code {
 	GENI_TIMEOUT,
 };
 
+#define I2C_DMA_TX_IRQ_MASK	GENMASK(12, 5)
 #define DM_I2C_CB_ERR		((BIT(ADDR_NACK) | BIT(BUS_PROTO) | BIT(ARB_LOST)) \
 									<< 5)
 
@@ -138,6 +140,7 @@ struct geni_i2c_dev {
 	struct dma_chan *rx_c;
 	bool no_dma;
 	bool gpi_mode;
+	struct gpi_i2c_result i2c_result;
 	bool is_tx_multi_desc_xfer;
 	u32 num_msgs;
 	struct geni_i2c_gpi_multi_desc_xfer i2c_multi_desc_config;
@@ -148,6 +151,10 @@ struct geni_i2c_err_log {
 	int err;
 	const char *msg;
 };
+
+static u64 force_fifo_se = 0xa90000;
+module_param(force_fifo_se, ullong, 0644);
+MODULE_PARM_DESC(force_fifo_se, "Physical SE base address to force FIFO mode on (e.g. 0xa90000)");
 
 static const struct geni_i2c_err_log gi2c_log[] = {
 	[GP_IRQ0] = {-EIO, "Unknown I2C err GP_IRQ0"},
@@ -598,11 +605,20 @@ static int geni_i2c_tx_one_msg(struct geni_i2c_dev *gi2c, struct i2c_msg *msg,
 
 static void i2c_gpi_cb_result(void *cb, const struct dmaengine_result *result)
 {
-	struct geni_i2c_dev *gi2c = cb;
+	struct gpi_i2c_result *i2c_res = cb;
+	struct geni_i2c_dev *gi2c = container_of(i2c_res, struct geni_i2c_dev, i2c_result);
 	struct geni_i2c_gpi_multi_desc_xfer *tx_multi_xfer;
+	u32 istatus = FIELD_GET(I2C_DMA_TX_IRQ_MASK, i2c_res->status);
 
-	if (result->result != DMA_TRANS_NOERROR) {
-		dev_err(gi2c->se.dev, "DMA txn failed:%d\n", result->result);
+	if (istatus == BIT(ADDR_NACK)) {
+		geni_i2c_err(gi2c, ADDR_NACK);
+	} else if (istatus == BIT(BUS_PROTO)) {
+		geni_i2c_err(gi2c, BUS_PROTO);
+	} else if (istatus == BIT(ARB_LOST)) {
+		geni_i2c_err(gi2c, ARB_LOST);
+	} else if (result->result != DMA_TRANS_NOERROR) {
+		dev_err(gi2c->se.dev, "DMA txn failed:%d status=0x%x\n",
+			result->result, i2c_res->status);
 		gi2c->err = -EIO;
 	} else if (result->residue) {
 		dev_dbg(gi2c->se.dev, "DMA xfer has pending: %d\n", result->residue);
@@ -790,7 +806,7 @@ skip_tx_dma_map:
 	}
 
 	desc->callback_result = i2c_gpi_cb_result;
-	desc->callback_param = gi2c;
+	desc->callback_param = &gi2c->i2c_result;
 
 	if (!((msgs[msg_idx].flags & I2C_M_RD) && op == I2C_WRITE))
 		gi2c_gpi_xfer->msg_idx_cnt++;
@@ -1099,6 +1115,14 @@ static int geni_i2c_init(struct geni_i2c_dev *gi2c)
 		gi2c->no_dma = true;
 	} else {
 		fifo_disable = readl_relaxed(gi2c->se.base + GENI_IF_DISABLE_RO) & FIFO_IF_DISABLE;
+		if (force_fifo_se) {
+			struct resource *res = platform_get_resource(
+					to_platform_device(gi2c->se.dev), IORESOURCE_MEM, 0);
+			if (res && res->start == force_fifo_se) {
+				dev_info(gi2c->se.dev, "force FIFO mode (hw fifo_disable=%d)\n", fifo_disable);
+				fifo_disable = false;
+			}
+		}
 	}
 
 	if (fifo_disable) {

@@ -1411,6 +1411,7 @@
 	flash-led@63 {
 		compatible = "si,sy7808";
 		reg = <0x63>;
+		enable-gpios = <&tlmm 49 GPIO_ACTIVE_HIGH>;
 
 		led-0 {
 			function = LED_FUNCTION_FLASH;
