@@ -2769,6 +2769,13 @@ static int s5kgn5sp_probe(struct i2c_client *client)
 	s5kgn5sp->vdda = devm_regulator_get_optional(s5kgn5sp->dev, "vdda");
 
 	s5kgn5sp->vdda2 = devm_regulator_get_optional(s5kgn5sp->dev, "vdda2");
+	if (IS_ERR(s5kgn5sp->vdda2)) {
+		if (PTR_ERR(s5kgn5sp->vdda2) == -ENODEV)
+			s5kgn5sp->vdda2 = NULL;
+		else
+			return dev_err_probe(s5kgn5sp->dev, PTR_ERR(s5kgn5sp->vdda2),
+					     "cannot get vdda2 regulator\n");
+	}
 
 	if (IS_ERR(s5kgn5sp->vdda))
 		return dev_err_probe(s5kgn5sp->dev, PTR_ERR(s5kgn5sp->vdda),

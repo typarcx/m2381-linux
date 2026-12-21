@@ -1229,10 +1229,8 @@
 };
 
 &ipa {
-	/* H19: keep IPA disabled during bring-up; avoids the FW direct-map
-	 * reservation failure from ipa-imem iommu-addresses. Re-enable later
-	 * when bringing up WWAN. */
-	status = "disabled";
+	firmware-name = "qcom/sm8550/meizu/ipa_fws.mdt";
+	status = "okay";
 };
 
 &pcie0 {
