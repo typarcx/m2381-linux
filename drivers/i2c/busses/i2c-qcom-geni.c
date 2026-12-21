@@ -952,7 +952,10 @@ static int geni_i2c_gpi_xfer(struct geni_i2c_dev *gi2c, struct i2c_msg msgs[], i
 	return num;
 
 err:
-	dev_err(gi2c->se.dev, "GPI transfer failed: %d\n", ret);
+	dev_err(gi2c->se.dev, "GPI transfer failed: %d M_IRQ=0x%x M_GP_LEN=%u S_GP_LEN=%u\n", ret,
+		readl_relaxed(gi2c->se.base + SE_GENI_M_IRQ_STATUS),
+		readl_relaxed(gi2c->se.base + SE_GENI_M_GP_LENGTH),
+		readl_relaxed(gi2c->se.base + SE_GENI_S_GP_LENGTH));
 	dmaengine_terminate_sync(gi2c->rx_c);
 	dmaengine_terminate_sync(gi2c->tx_c);
 	if (gi2c->is_tx_multi_desc_xfer)

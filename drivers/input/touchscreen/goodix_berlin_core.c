@@ -226,7 +226,11 @@ static int goodix_berlin_dev_confirm(struct goodix_berlin_core *cd)
 					 GOODIX_BERLIN_BOOTOPTION_ADDR,
 					 tx_buf, sizeof(tx_buf));
 		if (error) {
-			dev_err(cd->dev, "dev confirm write failed: %d\n", error);
+			dev_err(cd->dev, "dev confirm write failed: %d (retry %d)\n", error, retry);
+			if (retry) {
+				usleep_range(15000, 15100);
+				continue;
+			}
 			return error;
 		}
 
@@ -234,7 +238,11 @@ static int goodix_berlin_dev_confirm(struct goodix_berlin_core *cd)
 					GOODIX_BERLIN_BOOTOPTION_ADDR,
 					rx_buf, sizeof(rx_buf));
 		if (error) {
-			dev_err(cd->dev, "dev confirm read failed: %d\n", error);
+			dev_err(cd->dev, "dev confirm read failed: %d (retry %d)\n", error, retry);
+			if (retry) {
+				usleep_range(15000, 15100);
+				continue;
+			}
 			return error;
 		}
 
@@ -275,7 +283,7 @@ static int goodix_berlin_power_on(struct goodix_berlin_core *cd)
 	gpiod_set_value_cansleep(cd->reset_gpio, 0);
 
 	/* Vendor waits 4ms for Firmware to initialize */
-	usleep_range(4000, 4100);
+	usleep_range(20000, 20100);
 
 	error = goodix_berlin_dev_confirm(cd);
 	if (error)
