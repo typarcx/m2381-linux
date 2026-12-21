@@ -1498,8 +1498,7 @@
 		compatible = "samsung,s5k3p9sx";
 		reg = <0x2d>;
 
-		/* driver Oopses (regulator NULL deref) in mainline probe */
-		status = "disabled";
+		status = "okay";
 
 		orientation = <1>;
 		rotation = <270>;
@@ -1576,8 +1575,7 @@
 		compatible = "samsung,s5k5e9yx04";
 		reg = <0x10>;
 
-		/* driver Oopses (regulator NULL deref) in mainline probe */
-		status = "disabled";
+		status = "okay";
 
 		orientation = <1>;
 		rotation = <270>;
@@ -1615,8 +1613,7 @@
 		compatible = "samsung,s5kgd2sp03";
 		reg = <0x10>;
 
-		/* driver Oopses (regulator NULL deref) in mainline probe */
-		status = "disabled";
+		status = "okay";
 
 		reset-gpios = <&tlmm 120 GPIO_ACTIVE_LOW>;
 
@@ -1651,8 +1648,7 @@
 		compatible = "samsung,s5kgn5sp";
 		reg = <0x3d>;
 
-		/* driver Oopses (regulator NULL deref) in mainline probe */
-		status = "disabled";
+		status = "okay";
 
 		orientation = <1>;
 		rotation = <270>;
