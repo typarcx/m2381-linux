@@ -225,6 +225,7 @@ static int goodix_berlin_dev_confirm(struct goodix_berlin_core *cd)
 		error = regmap_raw_write(cd->regmap,
 					 GOODIX_BERLIN_BOOTOPTION_ADDR,
 					 tx_buf, sizeof(tx_buf));
+		dev_info(cd->dev, "diag: confirm write ret=%d\n", error);
 		if (error) {
 			dev_err(cd->dev, "dev confirm write failed: %d (retry %d)\n", error, retry);
 			if (retry) {
@@ -283,11 +284,17 @@ static int goodix_berlin_power_on(struct goodix_berlin_core *cd)
 	gpiod_set_value_cansleep(cd->reset_gpio, 0);
 
 	/* Vendor waits 4ms for Firmware to initialize */
-	usleep_range(20000, 20100);
+	usleep_range(50000, 50100);
+
+	dev_info(cd->dev, "diag: reset logical=%d, starting dev_confirm\n",
+		 gpiod_get_value_cansleep(cd->reset_gpio));
 
 	error = goodix_berlin_dev_confirm(cd);
-	if (error)
-		goto err_dev_reset;
+	if (error) {
+		/* DIAG: keep rails up and reset released so userspace can probe */
+		dev_info(cd->dev, "diag: keeping rails enabled, reset released\n");
+		return error;
+	}
 
 	/* Vendor waits 100ms for Firmware to fully boot */
 	msleep(GOODIX_BERLIN_NORMAL_RESET_DELAY_MS);
