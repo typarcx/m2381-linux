@@ -1934,6 +1934,23 @@ static int qca_configure_hfp_offload(struct hci_dev *hdev)
 	return 0;
 }
 
+/* WCN7850 rejects LE scan commands (Command Disallowed, 0x0c) unless a
+ * host HCI Reset is issued after the full HCI init sequence completed.
+ * post_init() runs at the very end of hci_dev_init_sync(), before the
+ * interface is marked UP, so the reset is in effect when userspace starts
+ * using LE.
+ */
+static int qca_post_init(struct hci_dev *hdev)
+{
+	int ret;
+
+	ret = __hci_reset_sync(hdev);
+	if (ret)
+		bt_dev_err(hdev, "failed to reset WCN7850: %d", ret);
+
+	return ret;
+}
+
 static int qca_setup(struct hci_uart *hu)
 {
 	struct hci_dev *hdev = hu->hdev;
@@ -2114,6 +2131,9 @@ out:
 
 	if (qcadev && qcadev->support_hfp_hw_offload)
 		qca_configure_hfp_offload(hdev);
+
+	if (soc_type == QCA_WCN7850)
+		hdev->post_init = qca_post_init;
 
 	qca->fw_version = le16_to_cpu(ver.patch_ver);
 	qca->controller_id = le16_to_cpu(ver.rom_ver);
