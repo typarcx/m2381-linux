@@ -115,8 +115,10 @@ static int meizu_cs_m68_read_pressure(struct meizu_cs_m68 *press,
 	ret = regmap_read(press->regmap, CS_M68_READY_REG, &ready);
 	if (ret)
 		return ret;
-	if (ready != 1)
-		return -EAGAIN;
+	if (ready == 0) {
+		*pressure = 0;
+		return 0;
+	}
 
 	ret = regmap_bulk_read(press->regmap, CS_M68_DATA_REG, sample,
 			       sizeof(sample));
@@ -124,8 +126,8 @@ static int meizu_cs_m68_read_pressure(struct meizu_cs_m68 *press,
 		return ret;
 
 	if ((u8)(sample[0] + sample[1]) != sample[2]) {
-		/* OEM cs_get_press reports its -1-initialized value here. */
-		*pressure = -1;
+		/* Idle status (0x68) has no valid sample; avoid -1 garbage. */
+		*pressure = 0;
 		return 0;
 	}
 
@@ -143,21 +145,21 @@ static void meizu_cs_m68_pressure_work(struct work_struct *work)
 	int ret;
 
 	mutex_lock(&press->lock);
-	if (!press->pressed)
+	if (!press->powered || press->panel_blanked)
 		goto unlock;
 
 	ret = meizu_cs_m68_read_pressure(press, &pressure);
 	if (!ret) {
 		input_report_abs(press->input, ABS_MT_PRESSURE, pressure);
 		input_mt_sync(press->input);
-	} else if (ret != -EAGAIN) {
+		input_sync(press->input);
+	} else {
 		dev_err_ratelimited(press->dev,
 				    "failed to read pressure sample: %d\n", ret);
 	}
 
-	if (press->pressed)
-		mod_delayed_work(system_wq, &press->pressure_work,
-				 msecs_to_jiffies(CS_M68_SAMPLE_PERIOD_MS));
+	mod_delayed_work(system_wq, &press->pressure_work,
+			 msecs_to_jiffies(CS_M68_SAMPLE_PERIOD_MS));
 unlock:
 	mutex_unlock(&press->lock);
 }
@@ -171,12 +173,6 @@ static void meizu_cs_m68_update_state(struct meizu_cs_m68 *press,
 
 	press->pressed = pressed;
 	input_report_key(press->input, KEY_PERFORMANCE, pressed);
-	if (pressed) {
-		mod_delayed_work(system_wq, &press->pressure_work, 0);
-	} else {
-		cancel_delayed_work(&press->pressure_work);
-		input_report_abs(press->input, ABS_MT_PRESSURE, 0);
-	}
 	input_sync(press->input);
 unlock:
 	mutex_unlock(&press->lock);
@@ -219,6 +215,7 @@ static int meizu_cs_m68_set_panel_power_locked(
 		enable_irq(client->irq);
 		press->irq_enabled = true;
 	}
+	mod_delayed_work(system_wq, &press->pressure_work, 0);
 
 	return 0;
 
@@ -403,6 +400,8 @@ static int meizu_cs_m68_probe(struct i2c_client *client)
 	if (ret)
 		return dev_err_probe(dev, ret,
 				     "failed to register panel follower\n");
+
+	mod_delayed_work(system_wq, &press->pressure_work, 0);
 
 	return 0;
 }
