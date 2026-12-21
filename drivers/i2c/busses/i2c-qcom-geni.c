@@ -152,7 +152,7 @@ struct geni_i2c_err_log {
 	const char *msg;
 };
 
-static u64 force_fifo_se = 0xa90000;
+static u64 force_fifo_se;
 module_param(force_fifo_se, ullong, 0644);
 MODULE_PARM_DESC(force_fifo_se, "Physical SE base address to force FIFO mode on (e.g. 0xa90000)");
 

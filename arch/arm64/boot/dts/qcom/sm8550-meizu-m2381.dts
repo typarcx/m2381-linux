@@ -1091,25 +1091,56 @@
 };
 
 &i2c4 {
-	clock-frequency = <400000>;
-	status = "okay";
+	/* QUPV3_1_SE4 is owned by the QTS trusted-touch VM in stock firmware;
+	 * HLOS GPI transfers fail with BUS_PROTO. Drive the Goodix Berlin IC
+	 * over bit-banged GPIO I2C on the same SDA/SCL pins (gpio44/gpio45). */
+	status = "disabled";
+};
 
-	touchscreen@5d {
-		compatible = "goodix,gt9916";
-		reg = <0x5d>;
+&tlmm {
+	ts_i2c_gpio_sda: ts-i2c-gpio-sda-state {
+		pins = "gpio44";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
 
-		pinctrl-0 = <&ts_irq>, <&ts_reset>;
+	ts_i2c_gpio_scl: ts-i2c-gpio-scl-state {
+		pins = "gpio45";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+};
+
+/ {
+	i2c_ts_gpio: i2c-ts-gpio {
+		compatible = "i2c-gpio";
+		sda-gpios = <&tlmm 44 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		scl-gpios = <&tlmm 45 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		i2c-gpio,delay-us = <3>;
+		#address-cells = <1>;
+		#size-cells = <0>;
 		pinctrl-names = "default";
+		pinctrl-0 = <&ts_i2c_gpio_sda>, <&ts_i2c_gpio_scl>;
 
-		interrupt-parent = <&tlmm>;
-		interrupts = <25 IRQ_TYPE_EDGE_FALLING>;
-		reset-gpios = <&tlmm 24 GPIO_ACTIVE_LOW>;
+		touchscreen@5d {
+			compatible = "goodix,gt9916";
+			reg = <0x5d>;
 
-		avdd-supply = <&vreg_l14b_3p2>;
-		vddio-supply = <&vreg_l12b_1p8>;
+			pinctrl-0 = <&ts_irq>, <&ts_reset>;
+			pinctrl-names = "default";
 
-		touchscreen-size-x = <1080>;
-		touchscreen-size-y = <2400>;
+			interrupt-parent = <&tlmm>;
+			interrupts = <25 IRQ_TYPE_EDGE_FALLING>;
+			reset-gpios = <&tlmm 24 GPIO_ACTIVE_LOW>;
+
+			avdd-supply = <&vreg_l14b_3p2>;
+			vddio-supply = <&vreg_l12b_1p8>;
+
+			touchscreen-size-x = <1080>;
+			touchscreen-size-y = <2400>;
+		};
 	};
 };
 
