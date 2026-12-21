@@ -116,6 +116,19 @@
 		regulator-boot-on;
 	};
 
+	/* Fingerprint sensor (Qualcomm QFP) 1.8V rail, enabled by qbt_handler. */
+	fp_1v8: regulator-fp-1v8 {
+		compatible = "regulator-fixed";
+		regulator-name = "fp_1v8";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		vin-supply = <&vreg_s6g_1p8>;
+		gpio = <&tlmm 129 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		pinctrl-0 = <&fp_enable>;
+		pinctrl-names = "default";
+	};
+
 	wcn7850-pmu {
 		compatible = "qcom,wcn7850-pmu";
 
@@ -2011,6 +2024,23 @@
 		};
 	};
 
+	fp_default: fp-default-state {
+		fd-pins {
+			pins = "gpio40", "gpio41";
+			function = "gpio";
+			bias-pull-up;
+			input-enable;
+		};
+	};
+
+	fp_enable: fp-enable-state {
+		pins = "gpio129";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-low;
+	};
+
 	wlan_en: wlan-en-state {
 		pins = "gpio80";
 		function = "gpio";
@@ -2111,6 +2141,18 @@
 	/* ABL UpdateDeviceTree() looks up /soc/disp_rdump_region and expects 8-byte reg */
 	disp_rdump_region@b8000000 {
 		reg = <0xb8000000 0x800000>;
+	};
+};
+
+&{/soc@0} {
+	/* Qualcomm QFP fingerprint sensor handler: power rail + FD/IPC GPIOs. */
+	qbt_handler: qbt-handler {
+		compatible = "qcom,qbt-handler";
+		pinctrl-names = "default";
+		pinctrl-0 = <&fp_default>;
+		ipc-gpios = <&tlmm 41 GPIO_ACTIVE_HIGH>;
+		finger-detect-gpios = <&tlmm 40 GPIO_ACTIVE_HIGH>;
+		fp_1v8-supply = <&fp_1v8>;
 	};
 };
 

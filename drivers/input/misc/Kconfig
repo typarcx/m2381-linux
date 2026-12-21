@@ -1045,4 +1045,15 @@ config INPUT_STPMIC1_ONKEY
 	  To compile this driver as a module, choose M here: the
 	  module will be called stpmic1_onkey.
 
+config INPUT_QBT_HANDLER
+	tristate "Qualcomm QBT handler for QFP fingerprint sensors"
+	depends on OF && GPIOLIB
+	help
+	  Say Y here to enable the Qualcomm QBT handler driver which
+	  controls the fingerprint sensor power rail and forwards finger
+	  detect, interrupt and touch events to userspace.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called qbt_handler.
+
 endif
