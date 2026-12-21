@@ -1091,58 +1091,31 @@
 };
 
 &i2c4 {
-	/* QUPV3_1_SE4 is owned by the QTS trusted-touch VM in stock firmware;
-	 * HLOS GPI transfers fail with BUS_PROTO. Drive the Goodix Berlin IC
-	 * over bit-banged GPIO I2C on the same SDA/SCL pins (gpio44/gpio45). */
-	status = "disabled";
-};
+	/* v39: drive Goodix Berlin over the hardware QUP (QUPV3_1_SE4 / a90000),
+	 * which is the stock wiring. qup_i2c4_data_clk maps gpio44/45 with
+	 * function=qup1_se4 + bias-pull-up. Drop GPI DMA so the controller uses
+	 * FIFO mode (force_fifo_se=0xa90000), avoiding the GPI BUS_PROTO abort. */
+	/delete-property/ dmas;
+	/delete-property/ dma-names;
+	clock-frequency = <400000>;
+	status = "okay";
 
-&tlmm {
-	/* TLMM defaults gpio44/45 to pull-down; the open-drain i2c bus needs
-	 * bias-pull-up or the lines sit low and the Goodix IC reads back 0x00. */
-	ts_i2c_gpio_sda: ts-i2c-gpio-sda-state {
-		pins = "gpio44";
-		function = "gpio";
-		drive-strength = <2>;
-		bias-pull-up;
-	};
+	touchscreen@5d {
+		compatible = "goodix,gt9916";
+		reg = <0x5d>;
 
-	ts_i2c_gpio_scl: ts-i2c-gpio-scl-state {
-		pins = "gpio45";
-		function = "gpio";
-		drive-strength = <2>;
-		bias-pull-up;
-	};
-};
-
-/ {
-	i2c_ts_gpio: i2c-ts-gpio {
-		compatible = "i2c-gpio";
-		sda-gpios = <&tlmm 44 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
-		scl-gpios = <&tlmm 45 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
-		i2c-gpio,delay-us = <10>;
-		#address-cells = <1>;
-		#size-cells = <0>;
+		pinctrl-0 = <&ts_irq>, <&ts_reset>;
 		pinctrl-names = "default";
-		pinctrl-0 = <&ts_i2c_gpio_sda>, <&ts_i2c_gpio_scl>;
 
-		touchscreen@5d {
-			compatible = "goodix,gt9916";
-			reg = <0x5d>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <25 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&tlmm 24 GPIO_ACTIVE_LOW>;
 
-			pinctrl-0 = <&ts_irq>, <&ts_reset>;
-			pinctrl-names = "default";
+		avdd-supply = <&vreg_l14b_3p2>;
+		vddio-supply = <&vreg_l12b_1p8>;
 
-			interrupt-parent = <&tlmm>;
-			interrupts = <25 IRQ_TYPE_EDGE_FALLING>;
-			reset-gpios = <&tlmm 24 GPIO_ACTIVE_LOW>;
-
-			avdd-supply = <&vreg_l14b_3p2>;
-			vddio-supply = <&vreg_l12b_1p8>;
-
-			touchscreen-size-x = <1080>;
-			touchscreen-size-y = <2400>;
-		};
+		touchscreen-size-x = <1080>;
+		touchscreen-size-y = <2400>;
 	};
 };
 
