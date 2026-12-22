@@ -11,8 +11,8 @@ Linux kernel source tree for **Meizu 20 (m2381)** — Qualcomm SM8550 (kalama).
 | 设备 | Meizu 20 (`m2381`) |
 | SoC | Qualcomm SM8550 / kalama |
 | 内核版本 | `7.3.0`，基线 `v7.3.0_rc6-r184-4-g143ba7858f82` |
-| 当前 HEAD | `165ac2f68`（suspend 修复：`m2381_defconfig` 打开 `PM_DEBUG` / `PM_TEST_SUSPEND` / `DPM_WATCHDOG`） |
-| 真机已验证版本 | `7.3.0-g165ac2f6802e`（suspend/s2idle + 电源键策略 + Goodix 灭屏手势实测通过） |
+| 当前 HEAD | `492a246e9`（移除 suspend 调试选项，`m2381_defconfig` 恢复标准配置） |
+| 真机已验证版本 | `7.3.0-g492a246e9c48`（s2idle 短时唤醒 / 电源键策略 / Goodix 灭屏手势；长时 s2idle 待查） |
 | 设备树 | `arch/arm64/boot/dts/qcom/sm8550-meizu-m2381.dts` |
 | 默认配置 | `arch/arm64/configs/m2381_defconfig`（入库，构建时据此生成 `.config`） |
 | 构建 | `ARCH=arm64 LLVM=1` (LLVM/clang + Kbuild) |
@@ -60,13 +60,16 @@ Linux kernel source tree for **Meizu 20 (m2381)** — Qualcomm SM8550 (kalama).
   `CONFIG_PM_TEST_SUSPEND` / `CONFIG_DPM_WATCHDOG`）；该平台默认 `mem_sleep=deep`
   会挂死/立即返回，实测改用 `s2idle`（`[s2idle] deep`）后 suspend/resume 正常；
   配合 `m2381-powerkey-policy` 短按熄屏进 s2idle、唤醒恢复背光（4095），长按关机，
-  真机 `suspend_stats success=5 fail=0`
+  真机 `suspend_stats success=5 fail=0`；随后提交 `492a246e9` 移除上述三项调试配置
+  （恢复标准 defconfig，`pm_test` / `pm_debug_messages` 节点消失）。限制：6–7 s 内由
+  电源键/触摸唤醒正常，但 RTC 闹钟唤醒或长睡约 1–2 分钟会硬复位（无 panic），
+  长睡唤醒路径与 A/B 槽位成功标记待继续处理
 - **电源与其他**：`qcom_battmgr`、RPMH TCS 超时回收、充电计数等修复
 
 成熟度：蜂窝数据、压感、相机四路 RAW 采集与曝光/增益控制、音频播放与双路录音、
 显示与触控、蓝牙（配对/连接/profile 协商）、传感器组（SSC 六类）、NFC 读卡、PD 快充、
-USB OTG Host（键盘枚举与按键事件）、suspend/s2idle 与电源键策略、Goodix 灭屏双击唤醒
-均已在真机验证可用。
+USB OTG Host（键盘枚举与按键事件）、Goodix 灭屏双击唤醒均已在真机验证可用；
+suspend/s2idle 短时唤醒（6–7 s 内电源键/触摸）已验证，长时待机仍会硬复位（待查）。
 唯一未闭环的是相机完整成像链——ISP demosaic、3A 闭环与 JPEG/编码需厂商 HAL，
 纯开源栈下仅能取 RAW；此外蓝牙 A2DP 实际出声需用户态音频栈（PipeWire/PulseAudio，
 rootfs 未预装），内核侧链路层已验证。树内仅保留驱动/设备树代码，不含测试脚本、
@@ -144,14 +147,17 @@ DTB 应用 DT overlay，要求基础 DTB 提供该符号表以解析 overlay 的
 | `45b509e5b` | IPA IMEM 映射修复（`&ipa { sram = <&ipa_imem>; }`） | 真机验证：蜂窝数据端到端可用，ping 0% 丢包、`curl` HTTP 200、crash=0 |
 | `5d8d7812f` | 压感块读重写 + S5KGD2 数字增益 | 模块级真机验证：压感完整按下/抬起周期；增益码对应 RAW 亮度单调上升；编译通过（`make modules`） |
 | 更早提交（已在 `45b509e5b` 之前） | 四路相机 RAW 采集、音频 VA DMIC 拓扑 | 真机验证：四路 `CAPTURE_OK`、s5kgd2sp03 清晰出图；`verify_audio.sh` 全通过（播放/双路录音） |
+| `492a246e9` | defconfig 移除 `PM_DEBUG` / `PM_TEST_SUSPEND` / `DPM_WATCHDOG`（恢复标准配置） | 真机 2026-12-22：`7.3.0-g492a246e9c48`，`pm_test` / `pm_debug_messages` 节点不存在，`CONFIG_PM_DEBUG is not set`、`CONFIG_PM=y`；短时 s2idle 与普通重启正常；长睡限制见下 |
 | `165ac2f68` | defconfig 打开 `PM_DEBUG` / `PM_TEST_SUSPEND` / `DPM_WATCHDOG`；suspend 改用 `s2idle` + 电源键策略 | 真机验证 2026-12-22：`7.3.0-g165ac2f6802e`，`mem_sleep=[s2idle] deep`，`suspend_stats/success=5`、`fail=0`；短按熄屏→s2idle→唤醒背光 4095；手势命令 `0xA6` 下发、双击 `0xCC` 唤醒并 `PM: suspend exit` |
 | 现网 wcn7850 蓝牙栈（内核 `hci_uart`/`btqca` + 固件，无专属 commit） | 蓝牙扫描/配对/连接 | 真机验证 2026-12-22：Xiaomi Buds 4 Pro 配对 + 连接 + `ServicesResolved: yes`，A2DP/HFP/AVRCP/HID profile 全识别，ACL 数据正常、内核无链路错误 |
 | 现网 SSC 传感器栈（用户态 `libssc` + `m2381-hexagon.service`，无专属 commit） | 传感器组（加速度/陀螺/磁力/罗盘/光线/接近） | 真机验证 2026-12-22：`ssccli`/`gyrocli` 六类全部输出连续数据，数值量级正确（重力 9.77 m/s²、地磁约 60 μT）；经 SSC/DSP 读取，内核无 IIO 节点属正常 |
 
-设备当前运行 `7.3.0-g165ac2f6802e`（HEAD `165ac2f68`），`boot` 已刷入、模块包已
+设备当前运行 `7.3.0-g492a246e9c48`（HEAD `492a246e9`），`boot` 已刷入、模块包已
 `pacman -U` 同步；构建仓库 `meizu-m2381-build` 的 `kernel.lock` 已指向
-`165ac2f6802e240dbf7d13076ab1dcb44f3558c0`（提交 `287991e`），`dist/` 镜像与
-`SHA256SUMS.txt` 由同一次构建产生。旧版本（`45b509e5b`、`12bae2bfd`）仅作回滚参考。
+`492a246e9c4817a2242c81a013bed75d005429f5`，`dist/` 镜像与 `SHA256SUMS.txt` 由同一次构建产生。
+已知限制：长时 s2idle（>约 1 分钟）或 RTC 闹钟唤醒会硬复位，且多次复位后 A/B 槽重试耗尽
+会进入 fastboot（`fastboot-reason:avb`，需 fastboot 重刷恢复）；槽位成功标记与长睡唤醒
+路径待继续处理。旧版本（`45b509e5b`、`12bae2bfd`、`165ac2f68`）仅作回滚参考。
 
 蜂窝数据依赖用户态 ModemManager（含 SIM identifier reprobe 补丁）与
 `/usr/local/bin/m2381-data-connect.sh` 自动拨号，这些属于设备上的 rootfs/运行环境，
@@ -193,7 +199,7 @@ DTB 应用 DT overlay，要求基础 DTB 提供该符号表以解析 overlay 的
 | USB | gadget (a600000.usb) | 已验证 | ttyGS0 + usb0 10.42.0.1 控制链路正常 |
 | USB | OTG Host（Type-C dual-role） | 已验证 | DTS 恢复 `dr_mode = "otg"` + `usb-role-switch` 后，插 OTG 转接头 + 键盘：role-switch `device→host`、Type-C `[host]/[source]`、VBUS 5.05V、`xhci-hcd.3.auto` 注册（usb1/usb2）、SINO WEALTH Gaming KB（258a:002a）枚举为 input7、`/dev/input/event7` 收到真实按键事件（A/S/D/B/J/K/空格/退格） |
 | 电源管理 | qcom_pm8008 x2 / nb7vpq904m / qcom_pon | 就绪 | 模块加载、 regulator 节点存在 |
-| 电源管理 | suspend / s2idle + 电源键策略 | 已验证 | `mem_sleep=[s2idle] deep`；`suspend_stats/success=5`、`fail=0`；`m2381-powerkey-policy` 短按熄屏+s2idle / 长按关机，唤醒背光 4095 |
+| 电源管理 | suspend / s2idle + 电源键策略 | 已验证 | `mem_sleep=[s2idle] deep`；短时（6–7 s）唤醒 `suspend_stats/success=5`、`fail=0`，`m2381-powerkey-policy` 短按熄屏+s2idle / 长按关机，唤醒背光 4095；限制：长睡 / RTC 闹钟唤醒会硬复位（待查） |
 | 闪光灯 | leds_sy7808 x2 | 就绪 | 驱动绑定、3 路 LED sink，实际点亮未单独验收 |
 | 温控 | 41 thermal zones | 已验证 | zone 温度 32–37℃ 正常上报 |
 | RTC | rtc / rtc0 | 就绪 | `/dev/rtc0` 存在 |
