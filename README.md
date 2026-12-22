@@ -187,7 +187,9 @@ A/B 槽由开机 `qbootctl -m a` 服务标记成功。以上策略/服务属设�
 - `sim-watch.service`（事件驱动）：监听 `path_namespace=/org/freedesktop/ModemManager1` 的
   D-Bus 信号（StateChanged / Sim / State 等属性变化），插卡且无 provisioning 标记时自动重跑
   `modem-online` + `modem-data`（60 s 冷却 + flock 防重入）；拔卡时清除 `/run/modem-provisioned`
-  标记，换卡/重新插卡可自动重新 provisioning。
+  标记，换卡/重新插卡可自动重新 provisioning。触发恢复前会先查 `modem-online.service`
+  的 `ActiveState`，若为 `activating`/`reloading`/`deactivating` 则跳过，避免打断正在进行的
+  provisioning（手动 `systemctl restart modem-online` 时不会被二次重启 TERM 掉）。
 - `sim-recover.timer` / `sim-recover.service`（兜底）：每 60 s 以 `--check` 调同一检查逻辑，
   `WakeSystem=false`，不会把设备从 s2idle 唤醒（RTC 20 s 唤醒复测 `success=4 fail=0` 验证）。
 - 验证：无卡时 `modem-online` / `modem-data` / `gnss` / `sim-watch` / `sim-recover.timer` 均 active，
