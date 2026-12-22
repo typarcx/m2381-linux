@@ -71,7 +71,7 @@ Linux kernel source tree for **Meizu 20 (m2381)** — Qualcomm SM8550 (kalama).
   fail=0`、uptime 连续无复位，唤醒后 state1 `disable=0`、背光 4095。排查中已排除
   Gunyah vWdog（Gunyah SMCCC 查询 `vWdog-CTL=0`，未 armed；pstore 里 `gh-watchdog`
   咬死日志来自原厂 5.15 内核残留）与 `/dev/watchdog`。A/B 槽位：已部署 `qbootctl`
-  （`/usr/local/bin/qbootctl`）+ `m2381-slot-mark.service`（开机 `qbootctl -m a` 标记
+  （`/usr/local/bin/qbootctl`）+ `slot-mark.service`（开机 `qbootctl -m a` 标记
   slot a 成功，GPT 头尾备份在设备 `gptbak/`），重复复位不会再因重试耗尽落入 fastboot
 - **电源与其他**：`qcom_battmgr`、RPMH TCS 超时回收、充电计数等修复
 
@@ -157,7 +157,7 @@ DTB 应用 DT overlay，要求基础 DTB 提供该符号表以解析 overlay 的
 | `5d8d7812f` | 压感块读重写 + S5KGD2 数字增益 | 模块级真机验证：压感完整按下/抬起周期；增益码对应 RAW 亮度单调上升；编译通过（`make modules`） |
 | 更早提交（已在 `45b509e5b` 之前） | 四路相机 RAW 采集、音频 VA DMIC 拓扑 | 真机验证：四路 `CAPTURE_OK`、s5kgd2sp03 清晰出图；`verify_audio.sh` 全通过（播放/双路录音） |
 | `492a246e9` | defconfig 移除 `PM_DEBUG` / `PM_TEST_SUSPEND` / `DPM_WATCHDOG`（恢复标准配置） | 真机 2026-12-22：`7.3.0-g492a246e9c48`，`pm_test` / `pm_debug_messages` 节点不存在，`CONFIG_PM_DEBUG is not set`、`CONFIG_PM=y`；短时 s2idle 与普通重启正常；长睡/RTC 唤醒异常随后由设备侧策略修复（见下） |
-| 设备侧（无内核提交） | `m2381-powerkey-policy` 进入 s2idle 前禁用全部 CPU `cpuidle/state1+`、resume 后恢复；`qbootctl` + `m2381-slot-mark.service` 开机标记 slot a 成功 | 真机 2026-12-22：`7.3.0-g492a246e9c48`，RTC 闹钟 50 s / 92 s 均 `PM: suspend exit`，`suspend_stats/success=2`、`fail=0`，uptime 连续无复位，唤醒后 state1 `disable=0`、背光 4095；`m2381-slot-mark.service` active |
+| 设备侧（无内核提交） | `m2381-powerkey-policy` 进入 s2idle 前禁用全部 CPU `cpuidle/state1+`、resume 后恢复；`qbootctl` + `slot-mark.service` 开机标记 slot a 成功 | 真机 2026-12-22：`7.3.0-g492a246e9c48`，RTC 闹钟 50 s / 92 s 均 `PM: suspend exit`，`suspend_stats/success=2`、`fail=0`，uptime 连续无复位，唤醒后 state1 `disable=0`、背光 4095；`slot-mark.service` active |
 | `165ac2f68` | defconfig 打开 `PM_DEBUG` / `PM_TEST_SUSPEND` / `DPM_WATCHDOG`；suspend 改用 `s2idle` + 电源键策略 | 真机验证 2026-12-22：`7.3.0-g165ac2f6802e`，`mem_sleep=[s2idle] deep`，`suspend_stats/success=5`、`fail=0`；短按熄屏→s2idle→唤醒背光 4095；手势命令 `0xA6` 下发、双击 `0xCC` 唤醒并 `PM: suspend exit` |
 | 现网 wcn7850 蓝牙栈（内核 `hci_uart`/`btqca` + 固件，无专属 commit） | 蓝牙扫描/配对/连接 | 真机验证 2026-12-22：Xiaomi Buds 4 Pro 配对 + 连接 + `ServicesResolved: yes`，A2DP/HFP/AVRCP/HID profile 全识别，ACL 数据正常、内核无链路错误 |
 | 现网 SSC 传感器栈（用户态 `libssc` + `m2381-hexagon.service`，无专属 commit） | 传感器组（加速度/陀螺/磁力/罗盘/光线/接近） | 真机验证 2026-12-22：`ssccli`/`gyrocli` 六类全部输出连续数据，数值量级正确（重力 9.77 m/s²、地磁约 60 μT）；经 SSC/DSP 读取，内核无 IIO 节点属正常 |
