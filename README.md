@@ -38,6 +38,11 @@ Linux kernel source tree for **Meizu 20 (m2381)** — Qualcomm SM8550 (kalama).
 - **音频**：lpass VA/TX macro PDM DMIC 麦克风采集拓扑修复（VA codec 接 TX_CODEC_DMA_TX_3），
   真机 `verify_audio.sh` 全通过：播放 576000 B/2.78 s rc=0，录音 98304 帧 rc=0，
   双路 DMIC 独立、无削波；开机 `m2381-audio-setup.service` 自动生效
+- **蓝牙**：`hci_uart` + `btqca` 驱动 wcn7850（QCA Hamilton 2.0），加载
+  `qca/hmtbtfw20.tlv` + `qca/hmtnv20.bin` 固件；真机验证扫描、配对、连接、
+  profile 协商全通过：Xiaomi Buds 4 Pro（`2C:4D:79:68:6E:ED`）配对成功、
+  `Connected: yes`、`ServicesResolved: yes`，A2DP Sink / HFP / AVRCP / HID
+  全部识别，ACL 数据正常收发、内核无链路错误
 - **闪光灯 / LED**：Silergy SY7808 驱动（三路 sink、torch 曲线、`ramp_ms` sysfs 接口）
 - **蜂窝数据**：IPA IMEM 在 `0x146a8000` 的 IOMMU 映射修复（`45b509e5b`），
   消除 `arm-smmu` context fault 与 FATAL IPA IRQ crash；配合用户态 ModemManager
@@ -45,9 +50,11 @@ Linux kernel source tree for **Meizu 20 (m2381)** — Qualcomm SM8550 (kalama).
 - **电源与其他**：`qcom_battmgr`、RPMH TCS 超时回收、充电计数等修复
 
 成熟度：蜂窝数据、压感、相机四路 RAW 采集与曝光/增益控制、音频播放与双路录音、
-显示与触控均已在真机验证可用。唯一未闭环的是相机完整成像链——ISP demosaic、
-3A 闭环与 JPEG/编码需厂商 HAL，纯开源栈下仅能取 RAW。树内仅保留驱动/设备树代码，
-不含测试脚本、诊断脚本与调试转储代码（相关材料已归档到工作区外）。
+显示与触控、蓝牙（配对/连接/profile 协商）均已在真机验证可用。唯一未闭环的是
+相机完整成像链——ISP demosaic、3A 闭环与 JPEG/编码需厂商 HAL，纯开源栈下仅能取 RAW；
+此外蓝牙 A2DP 实际出声需用户态音频栈（PipeWire/PulseAudio，rootfs 未预装），
+内核侧链路层已验证。树内仅保留驱动/设备树代码，不含测试脚本、诊断脚本与调试转储代码
+（相关材料已归档到工作区外）。
 
 ---
 
@@ -121,6 +128,7 @@ DTB 应用 DT overlay，要求基础 DTB 提供该符号表以解析 overlay 的
 | `45b509e5b` | IPA IMEM 映射修复（`&ipa { sram = <&ipa_imem>; }`） | 真机验证：蜂窝数据端到端可用，ping 0% 丢包、`curl` HTTP 200、crash=0 |
 | `5d8d7812f` | 压感块读重写 + S5KGD2 数字增益 | 模块级真机验证：压感完整按下/抬起周期；增益码对应 RAW 亮度单调上升；编译通过（`make modules`） |
 | 更早提交（已在 `45b509e5b` 之前） | 四路相机 RAW 采集、音频 VA DMIC 拓扑 | 真机验证：四路 `CAPTURE_OK`、s5kgd2sp03 清晰出图；`verify_audio.sh` 全通过（播放/双路录音） |
+| 现网 wcn7850 蓝牙栈（内核 `hci_uart`/`btqca` + 固件，无专属 commit） | 蓝牙扫描/配对/连接 | 真机验证 2026-12-22：Xiaomi Buds 4 Pro 配对 + 连接 + `ServicesResolved: yes`，A2DP/HFP/AVRCP/HID profile 全识别，ACL 数据正常、内核无链路错误 |
 
 `5d8d7812f` 尚未随完整镜像刷入设备；设备当前运行 `7.3.0-g45b509e5bd0f`。
 构建仓库 `meizu-m2381-build` 的 `kernel.lock` 指向 `5d8d7812f`，但其 `dist/`
