@@ -11,8 +11,8 @@ Linux kernel source tree for **Meizu 20 (m2381)** — Qualcomm SM8550 (kalama).
 | 设备 | Meizu 20 (`m2381`) |
 | SoC | Qualcomm SM8550 / kalama |
 | 内核版本 | `7.3.0`，基线 `v7.3.0_rc6-r184-4-g143ba7858f82` |
-| 当前 HEAD | `5d8d7812f`（压感 + 相机 dgain 修复） |
-| 真机已验证版本 | `7.3.0-g45b509e5bd0f`（IPA IMEM 映射修复，蜂窝数据可用） |
+| 当前 HEAD | `12bae2bfd`（USB Type-C 双角色 / OTG Host 修复；后续为文档更新） |
+| 真机已验证版本 | `7.3.0-g12bae2bfda33`（USB Type-C dual-role DTS，OTG Host 实测通过） |
 | 设备树 | `arch/arm64/boot/dts/qcom/sm8550-meizu-m2381.dts` |
 | 默认配置 | `arch/arm64/configs/m2381_defconfig`（入库，构建时据此生成 `.config`） |
 | 构建 | `ARCH=arm64 LLVM=1` (LLVM/clang + Kbuild) |
@@ -55,7 +55,8 @@ Linux kernel source tree for **Meizu 20 (m2381)** — Qualcomm SM8550 (kalama).
 - **电源与其他**：`qcom_battmgr`、RPMH TCS 超时回收、充电计数等修复
 
 成熟度：蜂窝数据、压感、相机四路 RAW 采集与曝光/增益控制、音频播放与双路录音、
-显示与触控、蓝牙（配对/连接/profile 协商）、传感器组（SSC 六类）均已在真机验证可用。
+显示与触控、蓝牙（配对/连接/profile 协商）、传感器组（SSC 六类）、NFC 读卡、PD 快充、
+USB OTG Host（键盘枚举与按键事件）均已在真机验证可用。
 唯一未闭环的是相机完整成像链——ISP demosaic、3A 闭环与 JPEG/编码需厂商 HAL，
 纯开源栈下仅能取 RAW；此外蓝牙 A2DP 实际出声需用户态音频栈（PipeWire/PulseAudio，
 rootfs 未预装），内核侧链路层已验证。树内仅保留驱动/设备树代码，不含测试脚本、
@@ -146,7 +147,7 @@ DTB 应用 DT overlay，要求基础 DTB 提供该符号表以解析 overlay 的
 
 ### 整机硬件状态矩阵（真机实检，2026-12-22）
 
-下表为设备 `7.3.0-g45b509e5bd0f` 上的逐项实检结果（约 30+ 项）。「已验证」含
+下表为设备 `7.3.0-g12bae2bfda33` 上的逐项实检结果（约 30+ 项；早期项于 `7.3.0-g45b509e5bd0f` 完成）。「已验证」含
 真机数据/事件实测；「就绪」为驱动绑定、节点存在但未做功能级实测；「受限」为
 缺外部条件（对端设备/充电器/转接头）。
 
@@ -177,7 +178,7 @@ DTB 应用 DT overlay，要求基础 DTB 提供该符号表以解析 overlay 的
 | NFC | nxp-nci_i2c (nfc0) | 已验证 | 内核驱动栈读卡实测：DEV_UP 成功（IRQ 0→4），START_POLL 贴卡读到 ISO14443-A UID `5348fd73`（SENS_RES=0x0008、SEL_RES=0x20）；裸 I2C 亦实测 CORE_RESET/CORE_INIT/RF_DISCOVER status=0 |
 | 充电 | qcom_battmgr + UCSI/TCPM | 已验证 | 电量 49%→71% 接 PD 充电器 10 分钟连续采样：PD 3.0 握手（`partner PD=yes`、`usb_power_delivery`），VBUS 8.53→9.15V、IBUS 3.06A，输入稳态 27.48W / 峰值 28.04W；电池 5.3–5.8A、峰值 25.9W，效率 92%，电池 30–31℃ |
 | USB | gadget (a600000.usb) | 已验证 | ttyGS0 + usb0 10.42.0.1 控制链路正常 |
-| USB | OTG Host | 受限 | 无软件角色切换接口，data_role 只读 device；需 OTG 转接头并接受重插恢复链路 |
+| USB | OTG Host（Type-C dual-role） | 已验证 | DTS 恢复 `dr_mode = "otg"` + `usb-role-switch` 后，插 OTG 转接头 + 键盘：role-switch `device→host`、Type-C `[host]/[source]`、VBUS 5.05V、`xhci-hcd.3.auto` 注册（usb1/usb2）、SINO WEALTH Gaming KB（258a:002a）枚举为 input7、`/dev/input/event7` 收到真实按键事件（A/S/D/B/J/K/空格/退格） |
 | 电源管理 | qcom_pm8008 x2 / nb7vpq904m / qcom_pon | 就绪 | 模块加载、 regulator 节点存在 |
 | 闪光灯 | leds_sy7808 x2 | 就绪 | 驱动绑定、3 路 LED sink，实际点亮未单独验收 |
 | 温控 | 41 thermal zones | 已验证 | zone 温度 32–37℃ 正常上报 |
@@ -188,7 +189,7 @@ DTB 应用 DT overlay，要求基础 DTB 提供该符号表以解析 overlay 的
 | Watchdog | /dev/watchdog | 受限 | 无节点、DT 无节点；suspend(s2idle) 挂死被看门狗复位，排查暂搁置 |
 | 相机成像链 | ISP demosaic / 3A / JPEG | 受限 | 仅 RAW 可用，完整彩色成像需厂商 HAL |
 
-统计：35 项中，**已验证 26 项、就绪 4 项、受限 5 项**（受限均为已知外部条件或
+统计：35 项中，**已验证 27 项、就绪 3 项、受限 5 项**（受限均为已知外部条件或
 需厂商 HAL/用户态组件，非内核驱动缺陷）。suspend(s2idle) 为该平台已知半成品，
 单独搁置，不计入上表。
 
