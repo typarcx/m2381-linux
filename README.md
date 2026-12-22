@@ -14,7 +14,7 @@ Linux kernel source tree for **Meizu 20 (m2381)** — Qualcomm SM8550 (kalama).
 | 当前 HEAD | `5d8d7812f`（压感 + 相机 dgain 修复） |
 | 真机已验证版本 | `7.3.0-g45b509e5bd0f`（IPA IMEM 映射修复，蜂窝数据可用） |
 | 设备树 | `arch/arm64/boot/dts/qcom/sm8550-meizu-m2381.dts` |
-| 默认配置 | `.config`（本地持有，未入库） |
+| 默认配置 | `arch/arm64/configs/m2381_defconfig`（入库，构建时据此生成 `.config`） |
 | 构建 | `ARCH=arm64 LLVM=1` (LLVM/clang + Kbuild) |
 | 许可证 | GPL-2.0（按各文件 SPDX 标头） |
 
@@ -54,9 +54,12 @@ Linux kernel source tree for **Meizu 20 (m2381)** — Qualcomm SM8550 (kalama).
 ## 构建
 
 需要 LLVM/clang、GNU make、dtc（支持 `-@`）以及目标架构的工具链。
+配置以入库的 `arch/arm64/configs/m2381_defconfig` 为准，先生成 `.config`
+（`.config` 被 `.gitignore` 忽略，不入库）：
 
 ```bash
-# 使用已有配置（或 make ARCH=arm64 LLVM=1 defconfig 后自行配置）
+# 从入库 defconfig 生成 .config（可复现，不依赖本地残留配置）
+make ARCH=arm64 LLVM=1 m2381_defconfig
 make ARCH=arm64 LLVM=1 DTC_FLAGS=-@ olddefconfig
 
 # 编译内核镜像、设备树与模块
@@ -66,6 +69,9 @@ make -j"$(nproc)" ARCH=arm64 LLVM=1 DTC_FLAGS=-@ \
 # 导出模块（供 rootfs 打包或安装）
 make ARCH=arm64 LLVM=1 INSTALL_MOD_PATH=/path/to/rootfs modules_install
 ```
+
+构建仓库的 `build.sh` 会在每次构建时自动从该 defconfig 重新生成 `.config`，
+再叠加 gadget/相机等必需选项并校验，因此换机器 clone 后无需自备 `.config`。
 
 主要产物：
 
@@ -101,7 +107,7 @@ DTB 应用 DT overlay，要求基础 DTB 提供该符号表以解析 overlay 的
 | `drivers/input/misc/meizu-cs-m68.c` | 压感驱动（32 字节突发块读重写） |
 | `Documentation/` | 上游内核文档 |
 | `README` | Linux 内核官方说明 |
-| `.config`（未入库） | 本地构建配置 |
+| `arch/arm64/configs/m2381_defconfig` | 默认配置（入库；`.config` 由它生成，不入库） |
 
 其余为上游主线源码。可启动的刷机镜像（boot / vendor_boot / dtbo / vbmeta 等）
 及其 AVB 签名由独立构建工作区生成，不在本仓库内。
