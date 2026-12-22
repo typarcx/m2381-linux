@@ -3,13 +3,16 @@
 Linux kernel source tree for **Meizu 20 (m2381)** — Qualcomm SM8550 (kalama).
 
 本项目是面向 **魅族 20（m2381）** 的独立主线内核源码仓库。基于 Linux 7.3.0-rc6
-基线，包含该机型的设备树、面板/相机/音频/闪光灯等驱动移植与内核修复。
+基线，包含该机型的设备树、面板/相机/音频/闪光灯/压感等驱动移植与内核修复。
+蜂窝移动数据已在真机端到端打通（IPA IMEM 映射修复 + ModemManager qcom-soc）。
 
 | 项目 | 值 |
 |---|---|
 | 设备 | Meizu 20 (`m2381`) |
 | SoC | Qualcomm SM8550 / kalama |
-| 内核版本 | `7.3.0` (`v7.3.0_rc6-r184-4-g143ba7858f82`) |
+| 内核版本 | `7.3.0`，基线 `v7.3.0_rc6-r184-4-g143ba7858f82` |
+| 当前 HEAD | `5d8d7812f`（压感 + 相机 dgain 修复） |
+| 真机已验证版本 | `7.3.0-g45b509e5bd0f`（IPA IMEM 映射修复，蜂窝数据可用） |
 | 设备树 | `arch/arm64/boot/dts/qcom/sm8550-meizu-m2381.dts` |
 | 默认配置 | `.config`（本地持有，未入库） |
 | 构建 | `ARCH=arm64 LLVM=1` (LLVM/clang + Kbuild) |
@@ -25,12 +28,21 @@ Linux kernel source tree for **Meizu 20 (m2381)** — Qualcomm SM8550 (kalama).
   显示、UFS、 regulator、相机、音频、触控等节点）
 - **显示**：`drm/panel` 下的 `boe-b5011a05` 面板驱动（60/90/120/144 Hz、
   DSI HS 1094 Mbps/lane、背光与冷启动修复）
-- **相机 / CAMSS**：CSID/CSIPHY C-PHY 支持，S5KGN5、S5KGD2、S5K3P9SX 传感器驱动
+- **相机 / CAMSS**：CSID/CSIPHY C-PHY 支持，S5KGN5、S5KGD2、S5K3P9SX 传感器驱动；
+  S5KGD2 数字增益走 vendor 四寄存器（`0x020e/0x0210/0x0212/0x0214`），增益码
+  1024→16384 对应 RAW 亮度单调上升（真机验证）
+- **压感**：`meizu-cs-m68` 以 32 字节突发块读取代单字节读（offset 22 的 LE s16 为压力值），
+  按键状态由压力阈值（60）驱动而非 IRQ GPIO 电平；真机验证完整按下/抬起周期
 - **音频**：lpass VA/TX macro PDM DMIC 麦克风采集相关修复
 - **闪光灯 / LED**：Silergy SY7808 驱动（三路 sink、torch 曲线、`ramp_ms` sysfs 接口）
-- **电源与其他**：`qcom_battmgr`、RPMH TCS 超时回收、充电计数、IPA IMEM 映射等修复
+- **蜂窝数据**：IPA IMEM 在 `0x146a8000` 的 IOMMU 映射修复（`45b509e5b`），
+  消除 `arm-smmu` context fault 与 FATAL IPA IRQ crash；配合用户态 ModemManager
+  qcom-soc 插件完成拨号、QMAPv5 bearer 与开机自动联网
+- **电源与其他**：`qcom_battmgr`、RPMH TCS 超时回收、充电计数等修复
 
-成熟度因模块而异，部分相机与音频功能仍在 bring-up 中。
+成熟度因模块而异：蜂窝数据、压感、S5KGD2 增益、显示与触控已在真机验证可用；
+其余相机与音频功能仍在 bring-up 中。树内仅保留驱动/设备树代码，不含测试脚本、
+诊断脚本与调试转储代码（相关材料已归档到工作区外）。
 
 ---
 
@@ -80,6 +92,23 @@ Documentation/                                  # 上游内核文档
 
 本仓库仅包含内核源码树。可启动的刷机镜像（boot / vendor_boot / dtbo / vbmeta 等）
 及其 AVB 签名由独立构建工作区生成，不在本仓库内。
+
+---
+
+## 验证状态
+
+| 提交 | 内容 | 状态 |
+|---|---|---|
+| `45b509e5b` | IPA IMEM 映射修复（`&ipa { sram = <&ipa_imem>; }`） | 真机验证：蜂窝数据端到端可用，ping 0% 丢包、`curl` HTTP 200、crash=0 |
+| `5d8d7812f` | 压感块读重写 + S5KGD2 数字增益 | 模块级真机验证：压感完整按下/抬起周期；增益码对应 RAW 亮度单调上升；编译通过（`make modules`） |
+
+`5d8d7812f` 尚未随完整镜像刷入设备；设备当前运行 `7.3.0-g45b509e5bd0f`。
+构建仓库 `meizu-m2381-build` 的 `kernel.lock` 指向 `5d8d7812f`，但其 `dist/`
+镜像仍基于 `45b509e5b`，下次刷机前需重跑 `build.sh` 生成匹配产物。
+
+蜂窝数据依赖用户态 ModemManager（含 SIM identifier reprobe 补丁）与
+`/usr/local/bin/m2381-data-connect.sh` 自动拨号，这些属于设备上的 rootfs/运行环境，
+当前未在内核仓库或构建仓库中版本化，需单独部署。
 
 ---
 
