@@ -37,7 +37,7 @@ Linux kernel source tree for **Meizu 20 (m2381)** — Qualcomm SM8550 (kalama).
   按键状态由压力阈值（60）驱动而非 IRQ GPIO 电平；真机验证完整按下/抬起周期
 - **音频**：lpass VA/TX macro PDM DMIC 麦克风采集拓扑修复（VA codec 接 TX_CODEC_DMA_TX_3），
   真机 `verify_audio.sh` 全通过：播放 576000 B/2.78 s rc=0，录音 98304 帧 rc=0，
-  双路 DMIC 独立、无削波；开机 `audio-setup.service` 自动生效
+  双路 DMIC 独立、无削波；开机由 `audiod.service` 的 `ExecStartPre=/usr/local/bin/setup_audio.sh` 自动生效
 - **蓝牙**：`hci_uart` + `btqca` 驱动 wcn7850（QCA Hamilton 2.0），加载
   `qca/hmtbtfw20.tlv` + `qca/hmtnv20.bin` 固件；真机验证扫描、配对、连接、
   profile 协商全通过：Xiaomi Buds 4 Pro（`2C:4D:79:68:6E:ED`）配对成功、
@@ -199,6 +199,31 @@ A/B 槽由开机 `qbootctl -m a` 服务标记成功。以上策略/服务属设�
   17:07:29 `USIM provisioning ready: slot(s) 1 2` → 17:07:34 拨号成功 `qmapmux11.0`
   `10.3.248.1`，MCC 460/MNC 11 registered/attached/connected）；默认路由 metric 50 走蜂窝，
   ping `223.5.5.5` 3/3、0% 丢包，DNS 解析与 `generate_204` HTTP 204 正常；`systemctl --failed` 为 0。
+
+### 用户态 systemd 单元整合（2026-12-22 深夜）
+
+- `audio-setup.service` 并入 `audiod.service`：`audiod.service` 增加 `Wants=sound.target` 与
+  `ExecStartPre=/usr/local/bin/setup_audio.sh`；开机日志依次出现
+  `Audio defaults applied: stereo capture DMIC0+DMIC2, DEC0=80 DEC1=68` 与
+  `audiod: ready as org.m2381.Audio1 at /org/m2381/Audio, vol=8192 (12%)`；
+  原 `audio-setup.service` 已删除（备份于设备 `/root/tools/unit-backup/`）。
+- `volkeyd.service` 删除：`inputd` 对 `gpio-keys`(VOL+) 与 `pmic_resin`(VOL-) 做 `EVIOCGRAB`
+  独占抓取后，`volkeyd` 自 12-22 起再未收到按键（journal 中 `volkey: key` 计数为 0）；按键语义由
+  `inputd` → `org.m2381.Input1` 信号（`VolumeUp`/`VolumeDown`/`ToggleMute`）→ `audiod`
+  （`org.m2381.Audio1`，每步 ±3277 调 ALSA MM1/MM2 音量、长按 VOL- 切换静音）完整覆盖。
+  实测：注入 `VolumeUp` 8192→11469、`ToggleMute`→0 且 `Muted=true`、再次切换恢复 8192 正常。
+- `cpufreq-governor.service` 保留：实测禁用该服务、把全部 policy 写 `performance` 再重启，启动后
+  governor 仍为 `performance`（Kconfig 默认未生效），证明该 oneshot 服务必要；重新 enable+start 后
+  3 个 policy 全部回到 `schedutil`。
+- 网络配置：`en.network` + `eth.network` 合并为 `/etc/systemd/network/wired.network`
+  （`[Match] Name=en* eth*`，`DHCP=yes`、`DNSSEC=no`）；`networkctl reload` 后 `usb0` 仍为
+  `10.42.0.1/24`，接口列表未变。
+- 冷启动修复：`modem-online` 原先无条件 `echo stop > remoteproc0/state`，开机时 remoteproc 尚非
+  `running` 会写失败（`failed to stop modem remoteproc`），导致首次启动失败、`gnss` 依赖失败；
+  现仅当 state 为 `running` 时才 stop，否则直接 start。`sim-watch` 恢复流程由 `try-restart gnss`
+  改为 `restart gnss`。重启复测：冷启动 `modem-online` 一次成功（`SIM present` →
+  `USIM provisioning ready` → `Finished`），`modem-data` 拨号 `qmapmux0.0` `10.10.42.13`，
+  `gnss` active 并持续输出 `[fix]`，ping 0% 丢包、`generate_204` HTTP 204、`systemctl --failed` 为 0。
 
 ### 整机硬件状态矩阵（真机实检，2026-12-22）
 
