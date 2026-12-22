@@ -174,7 +174,7 @@ DTB 应用 DT overlay，要求基础 DTB 提供该符号表以解析 overlay 的
 | 振动 | aw8697 haptics (input4) | 已验证 | FF_RUMBLE/PERIODIC/GAIN 齐全，EVIOCSFF + EV_FF play 成功 |
 | 按键 | 电源键 pmic_pwrkey | 已验证 | KEY_POWER(116)，短按熄屏/长按关机实测通过 |
 | 按键 | 音量± gpio-keys/pmic_resin | 已验证 | KEY_VOLUMEUP(115)/KEY_VOLUMEDOWN(114)，音量调节与静音实测通过 |
-| NFC | nxp-nci_i2c (nfc0) | 已验证 | 裸 I2C 实测 CORE_RESET/CORE_INIT/RF_DISCOVER 全部 status=0 |
+| NFC | nxp-nci_i2c (nfc0) | 已验证 | 内核驱动栈读卡实测：DEV_UP 成功（IRQ 0→4），START_POLL 贴卡读到 ISO14443-A UID `5348fd73`（SENS_RES=0x0008、SEL_RES=0x20）；裸 I2C 亦实测 CORE_RESET/CORE_INIT/RF_DISCOVER status=0 |
 | 充电 | qcom_battmgr + UCSI/TCPM | 就绪 | 电池 100%、BC1.2 SDP 5V/434mA；PD 3.0/PPS 声明支持，快充握手需 PD 充电器且电池未满 |
 | USB | gadget (a600000.usb) | 已验证 | ttyGS0 + usb0 10.42.0.1 控制链路正常 |
 | USB | OTG Host | 受限 | 无软件角色切换接口，data_role 只读 device；需 OTG 转接头并接受重插恢复链路 |
