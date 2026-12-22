@@ -175,7 +175,7 @@ DTB 应用 DT overlay，要求基础 DTB 提供该符号表以解析 overlay 的
 | 按键 | 电源键 pmic_pwrkey | 已验证 | KEY_POWER(116)，短按熄屏/长按关机实测通过 |
 | 按键 | 音量± gpio-keys/pmic_resin | 已验证 | KEY_VOLUMEUP(115)/KEY_VOLUMEDOWN(114)，音量调节与静音实测通过 |
 | NFC | nxp-nci_i2c (nfc0) | 已验证 | 内核驱动栈读卡实测：DEV_UP 成功（IRQ 0→4），START_POLL 贴卡读到 ISO14443-A UID `5348fd73`（SENS_RES=0x0008、SEL_RES=0x20）；裸 I2C 亦实测 CORE_RESET/CORE_INIT/RF_DISCOVER status=0 |
-| 充电 | qcom_battmgr + UCSI/TCPM | 就绪 | 电池 100%、BC1.2 SDP 5V/434mA；PD 3.0/PPS 声明支持，快充握手需 PD 充电器且电池未满 |
+| 充电 | qcom_battmgr + UCSI/TCPM | 已验证 | 电量 49%→71% 接 PD 充电器 10 分钟连续采样：PD 3.0 握手（`partner PD=yes`、`usb_power_delivery`），VBUS 8.53→9.15V、IBUS 3.06A，输入稳态 27.48W / 峰值 28.04W；电池 5.3–5.8A、峰值 25.9W，效率 92%，电池 30–31℃ |
 | USB | gadget (a600000.usb) | 已验证 | ttyGS0 + usb0 10.42.0.1 控制链路正常 |
 | USB | OTG Host | 受限 | 无软件角色切换接口，data_role 只读 device；需 OTG 转接头并接受重插恢复链路 |
 | 电源管理 | qcom_pm8008 x2 / nb7vpq904m / qcom_pon | 就绪 | 模块加载、 regulator 节点存在 |
@@ -188,7 +188,7 @@ DTB 应用 DT overlay，要求基础 DTB 提供该符号表以解析 overlay 的
 | Watchdog | /dev/watchdog | 受限 | 无节点、DT 无节点；suspend(s2idle) 挂死被看门狗复位，排查暂搁置 |
 | 相机成像链 | ISP demosaic / 3A / JPEG | 受限 | 仅 RAW 可用，完整彩色成像需厂商 HAL |
 
-统计：35 项中，**已验证 25 项、就绪 5 项、受限 5 项**（受限均为已知外部条件或
+统计：35 项中，**已验证 26 项、就绪 4 项、受限 5 项**（受限均为已知外部条件或
 需厂商 HAL/用户态组件，非内核驱动缺陷）。suspend(s2idle) 为该平台已知半成品，
 单独搁置，不计入上表。
 
