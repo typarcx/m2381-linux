@@ -88,14 +88,22 @@ DTB 应用 DT overlay，要求基础 DTB 提供该符号表以解析 overlay 的
 
 ## 仓库内容
 
-```text
-arch/arm64/boot/dts/qcom/sm8550-meizu-m2381.dts   # 设备主 DTS
-drivers/                                        # 主线驱动及设备专属驱动/修复
-README                                          # Linux 内核官方说明
-Documentation/                                  # 上游内核文档
-```
+本仓库为完整内核源码树，设备相关代码集中在以下路径：
 
-本仓库仅包含内核源码树。可启动的刷机镜像（boot / vendor_boot / dtbo / vbmeta 等）
+| 路径 | 说明 |
+|---|---|
+| `arch/arm64/boot/dts/qcom/sm8550-meizu-m2381.dts` | 设备主 DTS（板型 ID、内存、显示、相机、音频、触控等节点） |
+| `drivers/gpu/drm/panel/panel-boe-b5011a05.c` | BOE 面板驱动（60/90/120/144 Hz） |
+| `drivers/media/i2c/s5kgd2sp03.c` | S5KGD2 传感器驱动（数字增益 vendor 四寄存器修复） |
+| `drivers/media/i2c/s5kgn5sp.c` | S5KGN5 传感器驱动 |
+| `drivers/media/i2c/s5k3p9sx.c` | S5K3P9SX 传感器驱动 |
+| `drivers/media/i2c/s5k5e9yx04.c` | S5K5E9YX 传感器驱动 |
+| `drivers/input/misc/meizu-cs-m68.c` | 压感驱动（32 字节突发块读重写） |
+| `Documentation/` | 上游内核文档 |
+| `README` | Linux 内核官方说明 |
+| `.config`（未入库） | 本地构建配置 |
+
+其余为上游主线源码。可启动的刷机镜像（boot / vendor_boot / dtbo / vbmeta 等）
 及其 AVB 签名由独立构建工作区生成，不在本仓库内。
 
 ---
