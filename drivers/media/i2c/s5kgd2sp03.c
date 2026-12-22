@@ -100,6 +100,16 @@
 #define S5KGD2_ANALOG_GAIN_MAX		16384	/* 16x (Volla gain table) */
 #define S5KGD2_ANALOG_GAIN_STEP		32
 
+/* Vendor sensor module (shinetech_s5kgd2sp03) declares these as
+ * digitalGainGreenRedAddr / RedAddr / BlueAddr / GreenBlueAddr.
+ * The old 0x0204 write alone does not change image brightness; these
+ * four page-0x4000 registers do. Power-on default is 0x0100 for 1x,
+ * while V4L2 gain code 1024 means 1x, hence val / 4. */
+#define S5KGD2_REG_DGAIN_GR		CCI_REG16(0x020e)
+#define S5KGD2_REG_DGAIN_R		CCI_REG16(0x0210)
+#define S5KGD2_REG_DGAIN_B		CCI_REG16(0x0212)
+#define S5KGD2_REG_DGAIN_GB		CCI_REG16(0x0214)
+
 #define S5KGD2_REG_VTS			CCI_REG16(0x0340)
 #define S5KGD2_VTS_MAX			0xffff
 #define S5KGD2_REG_HTS			CCI_REG16(0x0342)
@@ -2145,10 +2155,25 @@ static int s5kgd2_set_ctrl(struct v4l2_ctrl *ctrl)
 		ret = cci_write(s5kgd2->regmap, S5KGD2_REG_EXPOSURE,
 				ctrl->val, NULL);
 		break;
-	case V4L2_CID_ANALOGUE_GAIN:
-		ret = cci_write(s5kgd2->regmap, S5KGD2_REG_ANALOG_GAIN,
-				ctrl->val, NULL);
+	case V4L2_CID_ANALOGUE_GAIN: {
+		/* Hardware A/B: 0x0204 only contributes a small analog step and
+		 * saturates by ~0x0400; the vendor module's four digital gain
+		 * registers provide the usable 1x..16x range. Keep analog at 1x
+		 * once the V4L2 code reaches 1x, then do the rest digitally. */
+		unsigned int again = ctrl->val < 1024 ? ctrl->val : 1024;
+		unsigned int dgain = ctrl->val / 4;
+
+		ret = cci_write(s5kgd2->regmap, S5KGD2_REG_ANALOG_GAIN, again, NULL);
+		if (!ret)
+			ret = cci_write(s5kgd2->regmap, S5KGD2_REG_DGAIN_GR, dgain, NULL);
+		if (!ret)
+			ret = cci_write(s5kgd2->regmap, S5KGD2_REG_DGAIN_R, dgain, NULL);
+		if (!ret)
+			ret = cci_write(s5kgd2->regmap, S5KGD2_REG_DGAIN_B, dgain, NULL);
+		if (!ret)
+			ret = cci_write(s5kgd2->regmap, S5KGD2_REG_DGAIN_GB, dgain, NULL);
 		break;
+	}
 	case V4L2_CID_VBLANK:
 		ret = cci_write(s5kgd2->regmap, S5KGD2_REG_VTS,
 				ctrl->val + mode->height, NULL);

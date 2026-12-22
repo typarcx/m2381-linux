@@ -25,6 +25,18 @@
 #define CS_M68_DATA_REG	0x21
 #define CS_M68_SAMPLE_PERIOD_MS	16
 
+/*
+ * The M68 exposes a 32-byte status snapshot taken by a burst read from
+ * address 0x00.  A single-byte read of 0x20 only returns the first byte
+ * of that snapshot (0x68), so the vendor's "ready" flag and 0x21..0x23
+ * sample can not be fetched that way.  Inside the snapshot the current
+ * force sample is a little-endian 16-bit value at offset 22, mirrored
+ * by another copy at offset 24.
+ */
+#define CS_M68_BLOCK_LEN		32
+#define CS_M68_PRESSURE_OFF		22
+#define CS_M68_PRESS_THRESHOLD		60
+
 struct meizu_cs_m68 {
 	struct device *dev;
 	struct regmap *regmap;
@@ -63,21 +75,29 @@ static void meizu_cs_m68_power_off(void *data)
 
 static int meizu_cs_m68_hw_init(struct meizu_cs_m68 *press)
 {
-	static const u8 mode[] = { 0x55, 0xa5, 0xaa };
-	unsigned int value;
-	int ret;
+	static const u8 skip[] = { 0x55, 0xa5, 0xaa };
+	unsigned int v;
+	int i, ret;
 
-	usleep_range(10000, 12000);
+	/* The chip leaves boot state (0x16) on its own within ~150 ms. */
+	for (i = 0; i < 5; i++) {
+		ret = regmap_read(press->regmap, 0x00, &v);
+		if (ret)
+			return ret;
+		if (v == 0x68 || v == 0x66)
+			return 0;
+		msleep(40);
+	}
 
-	ret = regmap_read(press->regmap, 0x00, &value);
-	if (ret)
-		return ret;
-
-	ret = regmap_bulk_write(press->regmap, 0xa1, mode, sizeof(mode));
-	if (ret)
-		return ret;
-
-	usleep_range(10000, 12000);
+	/* vendor cs_press_power_reset + CsUpdataSkipcmd: keep app fw running */
+	gpiod_set_value_cansleep(press->enable_gpio, 0);
+	msleep(100);
+	gpiod_set_value_cansleep(press->enable_gpio, 1);
+	msleep(100);
+	regmap_bulk_write(press->regmap, 0xa1, skip, sizeof(skip));
+	msleep(30);
+	regmap_read(press->regmap, 0x00, &v);
+	dev_info(press->dev, "hw_init: after reset/skip r00=0x%02x\n", v);
 
 	return 0;
 }
@@ -100,68 +120,86 @@ static void meizu_cs_m68_cancel_work(void *data)
 	cancel_delayed_work_sync(&press->pressure_work);
 }
 
-static int meizu_cs_m68_read_pressure(struct meizu_cs_m68 *press,
-					int *pressure)
+static int meizu_cs_m68_read_block(struct meizu_cs_m68 *press, u8 *buf)
 {
-	u8 sample[3];
-	unsigned int ready;
-	unsigned int unused;
+	struct i2c_client *client = to_i2c_client(press->dev);
+	struct i2c_msg msgs[2];
+	u8 reg = 0x00;
 	int ret;
 
-	ret = regmap_read(press->regmap, 0x02, &unused);
-	if (ret)
+	msgs[0].addr = client->addr;
+	msgs[0].flags = 0;
+	msgs[0].len = 1;
+	msgs[0].buf = &reg;
+	msgs[1].addr = client->addr;
+	msgs[1].flags = I2C_M_RD;
+	msgs[1].len = CS_M68_BLOCK_LEN;
+	msgs[1].buf = buf;
+
+	ret = i2c_transfer(client->adapter, msgs, ARRAY_SIZE(msgs));
+	if (ret < 0)
 		return ret;
-
-	ret = regmap_read(press->regmap, CS_M68_READY_REG, &ready);
-	if (ret)
-		return ret;
-	if (ready == 0) {
-		*pressure = 0;
-		return 0;
-	}
-
-	ret = regmap_bulk_read(press->regmap, CS_M68_DATA_REG, sample,
-			       sizeof(sample));
-	if (ret)
-		return ret;
-
-	if ((u8)(sample[0] + sample[1]) != sample[2]) {
-		/* Idle status (0x68) has no valid sample; avoid -1 garbage. */
-		*pressure = 0;
-		return 0;
-	}
-
-	*pressure = (s16)(sample[0] | (sample[1] << 8));
+	if (ret != ARRAY_SIZE(msgs))
+		return -EIO;
 
 	return 0;
 }
+
+static int meizu_cs_m68_read_pressure(struct meizu_cs_m68 *press,
+					int *pressure)
+{
+	u8 block[CS_M68_BLOCK_LEN];
+	int raw;
+	int ret;
+
+	ret = meizu_cs_m68_read_block(press, block);
+	if (ret)
+		return ret;
+
+	raw = (s16)(block[CS_M68_PRESSURE_OFF] |
+		    (block[CS_M68_PRESSURE_OFF + 1] << 8));
+	/* the differential reading undershoots negative right after release */
+	if (raw < 0)
+		raw = 0;
+
+	*pressure = raw;
+
+	return 0;
+}
+
+static void meizu_cs_m68_update_state(struct meizu_cs_m68 *press,
+					bool pressed);
 
 static void meizu_cs_m68_pressure_work(struct work_struct *work)
 {
 	struct meizu_cs_m68 *press =
 		container_of(to_delayed_work(work), struct meizu_cs_m68,
 			     pressure_work);
-	int pressure;
+	int pressure = 0;
 	int ret;
 
 	mutex_lock(&press->lock);
-	if (!press->powered || press->panel_blanked)
-		goto unlock;
+	if (press->powered && !press->panel_blanked)
+		ret = meizu_cs_m68_read_pressure(press, &pressure);
+	else
+		ret = -ENODEV;
+	mutex_unlock(&press->lock);
 
-	ret = meizu_cs_m68_read_pressure(press, &pressure);
 	if (!ret) {
 		input_report_abs(press->input, ABS_MT_PRESSURE, pressure);
 		input_mt_sync(press->input);
 		input_sync(press->input);
-	} else {
+		/* Key state follows the force sample, not the raw IRQ level. */
+		meizu_cs_m68_update_state(press,
+					  pressure >= CS_M68_PRESS_THRESHOLD);
+	} else if (ret != -ENODEV) {
 		dev_err_ratelimited(press->dev,
 				    "failed to read pressure sample: %d\n", ret);
 	}
 
-	mod_delayed_work(system_wq, &press->pressure_work,
-			 msecs_to_jiffies(CS_M68_SAMPLE_PERIOD_MS));
-unlock:
-	mutex_unlock(&press->lock);
+	if (press->powered && !press->panel_blanked)
+		mod_delayed_work(system_wq, &press->pressure_work,
+				 msecs_to_jiffies(CS_M68_SAMPLE_PERIOD_MS));
 }
 
 static void meizu_cs_m68_update_state(struct meizu_cs_m68 *press,
@@ -283,17 +321,9 @@ static void meizu_cs_m68_cancel_panel_work(void *data)
 static irqreturn_t meizu_cs_m68_irq_thread(int irq, void *data)
 {
 	struct meizu_cs_m68 *press = data;
-	int pressed;
 
-	pressed = gpiod_get_value_cansleep(press->irq_gpio);
-	if (pressed < 0) {
-		dev_err_ratelimited(press->dev,
-				    "failed to read interrupt GPIO: %d\n",
-				    pressed);
-		return IRQ_HANDLED;
-	}
-
-	meizu_cs_m68_update_state(press, pressed);
+	/* Sample immediately; the periodic work tracks press/release state. */
+	mod_delayed_work(system_wq, &press->pressure_work, 0);
 
 	return IRQ_HANDLED;
 }
@@ -302,7 +332,6 @@ static int meizu_cs_m68_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
 	struct meizu_cs_m68 *press;
-	int irq_state;
 	int ret;
 
 	press = devm_kzalloc(dev, sizeof(*press), GFP_KERNEL);
@@ -383,12 +412,6 @@ static int meizu_cs_m68_probe(struct i2c_client *client)
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to request interrupt\n");
 	press->irq_enabled = true;
-
-	irq_state = gpiod_get_value_cansleep(press->irq_gpio);
-	if (irq_state < 0)
-		return dev_err_probe(dev, irq_state,
-				     "failed to read initial interrupt state\n");
-	meizu_cs_m68_update_state(press, irq_state);
 
 	ret = devm_add_action_or_reset(dev, meizu_cs_m68_cancel_panel_work,
 				       press);
