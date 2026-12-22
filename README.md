@@ -193,6 +193,10 @@ A/B 槽由开机 `qbootctl -m a` 服务标记成功。以上策略/服务属设�
 - 验证：无卡时 `modem-online` / `modem-data` / `gnss` / `sim-watch` / `sim-recover.timer` 均 active，
   `systemctl --failed` 为 0 个单元；用 PATH 桩验证了“插卡→自动恢复”“已有标记→跳过”“拔卡→清标记”，
   并用 dbus-send 注入 ModemManager 信号验证事件链路端到端触发。
+- 真卡双槽热插拔实测：两张真 SIM 插入后全自动完成（17:07:20 `sim-watch` 触发 →
+  17:07:29 `USIM provisioning ready: slot(s) 1 2` → 17:07:34 拨号成功 `qmapmux11.0`
+  `10.3.248.1`，MCC 460/MNC 11 registered/attached/connected）；默认路由 metric 50 走蜂窝，
+  ping `223.5.5.5` 3/3、0% 丢包，DNS 解析与 `generate_204` HTTP 204 正常；`systemctl --failed` 为 0。
 
 ### 整机硬件状态矩阵（真机实检，2026-12-22）
 
