@@ -37,7 +37,7 @@ Linux kernel source tree for **Meizu 20 (m2381)** — Qualcomm SM8550 (kalama).
   按键状态由压力阈值（60）驱动而非 IRQ GPIO 电平；真机验证完整按下/抬起周期
 - **音频**：lpass VA/TX macro PDM DMIC 麦克风采集拓扑修复（VA codec 接 TX_CODEC_DMA_TX_3），
   真机 `verify_audio.sh` 全通过：播放 576000 B/2.78 s rc=0，录音 98304 帧 rc=0，
-  双路 DMIC 独立、无削波；开机 `m2381-audio-setup.service` 自动生效
+  双路 DMIC 独立、无削波；开机 `audio-setup.service` 自动生效
 - **蓝牙**：`hci_uart` + `btqca` 驱动 wcn7850（QCA Hamilton 2.0），加载
   `qca/hmtbtfw20.tlv` + `qca/hmtnv20.bin` 固件；真机验证扫描、配对、连接、
   profile 协商全通过：Xiaomi Buds 4 Pro（`2C:4D:79:68:6E:ED`）配对成功、
@@ -48,7 +48,7 @@ Linux kernel source tree for **Meizu 20 (m2381)** — Qualcomm SM8550 (kalama).
   消除 `arm-smmu` context fault 与 FATAL IPA IRQ crash；配合用户态 ModemManager
   qcom-soc 插件完成拨号、QMAPv5 bearer 与开机自动联网
 - **传感器 / SSC**：加速度计、陀螺仪、磁力计、罗盘、光线、接近六类传感器经高通
-  Sensor Core（SSC）从 DSP 侧读取，用户态 `libssc`（0.4.4）+ `m2381-hexagon.service`
+  Sensor Core（SSC）从 DSP 侧读取，用户态 `libssc`（0.4.4）+ `hexagonrpcd.service`
   （sensors PD FastRPC 反向隧道），不经内核 IIO/input 节点；真机 `ssccli`/`gyrocli`
   全通过：加速度 Z≈9.77 m/s²（重力方向正确）、陀螺仪三轴角速度、磁力计地磁
   ≈51/-27/54 μT、罗盘 241.9°、光线 3.99 Lux、接近 FAR，数据连续稳定
@@ -160,7 +160,7 @@ DTB 应用 DT overlay，要求基础 DTB 提供该符号表以解析 overlay 的
 | 设备侧（无内核提交） | `m2381-powerkey-policy` 进入 s2idle 前禁用全部 CPU `cpuidle/state1+`、resume 后恢复；`qbootctl` + `slot-mark.service` 开机标记 slot a 成功 | 真机 2026-12-22：`7.3.0-g492a246e9c48`，RTC 闹钟 50 s / 92 s 均 `PM: suspend exit`，`suspend_stats/success=2`、`fail=0`，uptime 连续无复位，唤醒后 state1 `disable=0`、背光 4095；`slot-mark.service` active |
 | `165ac2f68` | defconfig 打开 `PM_DEBUG` / `PM_TEST_SUSPEND` / `DPM_WATCHDOG`；suspend 改用 `s2idle` + 电源键策略 | 真机验证 2026-12-22：`7.3.0-g165ac2f6802e`，`mem_sleep=[s2idle] deep`，`suspend_stats/success=5`、`fail=0`；短按熄屏→s2idle→唤醒背光 4095；手势命令 `0xA6` 下发、双击 `0xCC` 唤醒并 `PM: suspend exit` |
 | 现网 wcn7850 蓝牙栈（内核 `hci_uart`/`btqca` + 固件，无专属 commit） | 蓝牙扫描/配对/连接 | 真机验证 2026-12-22：Xiaomi Buds 4 Pro 配对 + 连接 + `ServicesResolved: yes`，A2DP/HFP/AVRCP/HID profile 全识别，ACL 数据正常、内核无链路错误 |
-| 现网 SSC 传感器栈（用户态 `libssc` + `m2381-hexagon.service`，无专属 commit） | 传感器组（加速度/陀螺/磁力/罗盘/光线/接近） | 真机验证 2026-12-22：`ssccli`/`gyrocli` 六类全部输出连续数据，数值量级正确（重力 9.77 m/s²、地磁约 60 μT）；经 SSC/DSP 读取，内核无 IIO 节点属正常 |
+| 现网 SSC 传感器栈（用户态 `libssc` + `hexagonrpcd.service`，无专属 commit） | 传感器组（加速度/陀螺/磁力/罗盘/光线/接近） | 真机验证 2026-12-22：`ssccli`/`gyrocli` 六类全部输出连续数据，数值量级正确（重力 9.77 m/s²、地磁约 60 μT）；经 SSC/DSP 读取，内核无 IIO 节点属正常 |
 
 设备当前运行 `7.3.0-g492a246e9c48`（HEAD `492a246e9`），`boot` 已刷入、模块包已
 `pacman -U` 同步；构建仓库 `meizu-m2381-build` 的 `kernel.lock` 已指向
