@@ -47,14 +47,19 @@ Linux kernel source tree for **Meizu 20 (m2381)** — Qualcomm SM8550 (kalama).
 - **蜂窝数据**：IPA IMEM 在 `0x146a8000` 的 IOMMU 映射修复（`45b509e5b`），
   消除 `arm-smmu` context fault 与 FATAL IPA IRQ crash；配合用户态 ModemManager
   qcom-soc 插件完成拨号、QMAPv5 bearer 与开机自动联网
+- **传感器 / SSC**：加速度计、陀螺仪、磁力计、罗盘、光线、接近六类传感器经高通
+  Sensor Core（SSC）从 DSP 侧读取，用户态 `libssc`（0.4.4）+ `m2381-hexagon.service`
+  （sensors PD FastRPC 反向隧道），不经内核 IIO/input 节点；真机 `ssccli`/`gyrocli`
+  全通过：加速度 Z≈9.77 m/s²（重力方向正确）、陀螺仪三轴角速度、磁力计地磁
+  ≈51/-27/54 μT、罗盘 241.9°、光线 3.99 Lux、接近 FAR，数据连续稳定
 - **电源与其他**：`qcom_battmgr`、RPMH TCS 超时回收、充电计数等修复
 
 成熟度：蜂窝数据、压感、相机四路 RAW 采集与曝光/增益控制、音频播放与双路录音、
-显示与触控、蓝牙（配对/连接/profile 协商）均已在真机验证可用。唯一未闭环的是
-相机完整成像链——ISP demosaic、3A 闭环与 JPEG/编码需厂商 HAL，纯开源栈下仅能取 RAW；
-此外蓝牙 A2DP 实际出声需用户态音频栈（PipeWire/PulseAudio，rootfs 未预装），
-内核侧链路层已验证。树内仅保留驱动/设备树代码，不含测试脚本、诊断脚本与调试转储代码
-（相关材料已归档到工作区外）。
+显示与触控、蓝牙（配对/连接/profile 协商）、传感器组（SSC 六类）均已在真机验证可用。
+唯一未闭环的是相机完整成像链——ISP demosaic、3A 闭环与 JPEG/编码需厂商 HAL，
+纯开源栈下仅能取 RAW；此外蓝牙 A2DP 实际出声需用户态音频栈（PipeWire/PulseAudio，
+rootfs 未预装），内核侧链路层已验证。树内仅保留驱动/设备树代码，不含测试脚本、
+诊断脚本与调试转储代码（相关材料已归档到工作区外）。
 
 ---
 
@@ -129,6 +134,7 @@ DTB 应用 DT overlay，要求基础 DTB 提供该符号表以解析 overlay 的
 | `5d8d7812f` | 压感块读重写 + S5KGD2 数字增益 | 模块级真机验证：压感完整按下/抬起周期；增益码对应 RAW 亮度单调上升；编译通过（`make modules`） |
 | 更早提交（已在 `45b509e5b` 之前） | 四路相机 RAW 采集、音频 VA DMIC 拓扑 | 真机验证：四路 `CAPTURE_OK`、s5kgd2sp03 清晰出图；`verify_audio.sh` 全通过（播放/双路录音） |
 | 现网 wcn7850 蓝牙栈（内核 `hci_uart`/`btqca` + 固件，无专属 commit） | 蓝牙扫描/配对/连接 | 真机验证 2026-12-22：Xiaomi Buds 4 Pro 配对 + 连接 + `ServicesResolved: yes`，A2DP/HFP/AVRCP/HID profile 全识别，ACL 数据正常、内核无链路错误 |
+| 现网 SSC 传感器栈（用户态 `libssc` + `m2381-hexagon.service`，无专属 commit） | 传感器组（加速度/陀螺/磁力/罗盘/光线/接近） | 真机验证 2026-12-22：`ssccli`/`gyrocli` 六类全部输出连续数据，数值量级正确（重力 9.77 m/s²、地磁约 60 μT）；经 SSC/DSP 读取，内核无 IIO 节点属正常 |
 
 `5d8d7812f` 尚未随完整镜像刷入设备；设备当前运行 `7.3.0-g45b509e5bd0f`。
 构建仓库 `meizu-m2381-build` 的 `kernel.lock` 指向 `5d8d7812f`，但其 `dist/`
