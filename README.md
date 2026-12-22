@@ -28,21 +28,26 @@ Linux kernel source tree for **Meizu 20 (m2381)** — Qualcomm SM8550 (kalama).
   显示、UFS、 regulator、相机、音频、触控等节点）
 - **显示**：`drm/panel` 下的 `boe-b5011a05` 面板驱动（60/90/120/144 Hz、
   DSI HS 1094 Mbps/lane、背光与冷启动修复）
-- **相机 / CAMSS**：CSID/CSIPHY C-PHY 支持，S5KGN5、S5KGD2、S5K3P9SX 传感器驱动；
-  S5KGD2 数字增益走 vendor 四寄存器（`0x020e/0x0210/0x0212/0x0214`），增益码
-  1024→16384 对应 RAW 亮度单调上升（真机验证）
+- **相机 / CAMSS**：CSID/CSIPHY C-PHY 支持，S5KGN5、S5KGD2、S5K3P9SX、S5K5E9YX 四路
+  传感器驱动。真机验证：四路 RAW 采集全部 `CAPTURE_OK`（满幅数据、dmesg 无相机错误），
+  s5kgd2sp03 出清晰室内场景；曝光 `0x0202` 直接写有效（RAW 均值 45→148），
+  S5KGD2 数字增益走 vendor 四寄存器（`0x020e/0x0210/0x0212/0x0214`），
+  增益码 1024/2048/4096/16384 对应 RAW 均值 45.8/53.7/69.3/147.1（单调）。
 - **压感**：`meizu-cs-m68` 以 32 字节突发块读取代单字节读（offset 22 的 LE s16 为压力值），
   按键状态由压力阈值（60）驱动而非 IRQ GPIO 电平；真机验证完整按下/抬起周期
-- **音频**：lpass VA/TX macro PDM DMIC 麦克风采集相关修复
+- **音频**：lpass VA/TX macro PDM DMIC 麦克风采集拓扑修复（VA codec 接 TX_CODEC_DMA_TX_3），
+  真机 `verify_audio.sh` 全通过：播放 576000 B/2.78 s rc=0，录音 98304 帧 rc=0，
+  双路 DMIC 独立、无削波；开机 `m2381-audio-setup.service` 自动生效
 - **闪光灯 / LED**：Silergy SY7808 驱动（三路 sink、torch 曲线、`ramp_ms` sysfs 接口）
 - **蜂窝数据**：IPA IMEM 在 `0x146a8000` 的 IOMMU 映射修复（`45b509e5b`），
   消除 `arm-smmu` context fault 与 FATAL IPA IRQ crash；配合用户态 ModemManager
   qcom-soc 插件完成拨号、QMAPv5 bearer 与开机自动联网
 - **电源与其他**：`qcom_battmgr`、RPMH TCS 超时回收、充电计数等修复
 
-成熟度因模块而异：蜂窝数据、压感、S5KGD2 增益、显示与触控已在真机验证可用；
-其余相机与音频功能仍在 bring-up 中。树内仅保留驱动/设备树代码，不含测试脚本、
-诊断脚本与调试转储代码（相关材料已归档到工作区外）。
+成熟度：蜂窝数据、压感、相机四路 RAW 采集与曝光/增益控制、音频播放与双路录音、
+显示与触控均已在真机验证可用。唯一未闭环的是相机完整成像链——ISP demosaic、
+3A 闭环与 JPEG/编码需厂商 HAL，纯开源栈下仅能取 RAW。树内仅保留驱动/设备树代码，
+不含测试脚本、诊断脚本与调试转储代码（相关材料已归档到工作区外）。
 
 ---
 
@@ -101,6 +106,7 @@ Documentation/                                  # 上游内核文档
 |---|---|---|
 | `45b509e5b` | IPA IMEM 映射修复（`&ipa { sram = <&ipa_imem>; }`） | 真机验证：蜂窝数据端到端可用，ping 0% 丢包、`curl` HTTP 200、crash=0 |
 | `5d8d7812f` | 压感块读重写 + S5KGD2 数字增益 | 模块级真机验证：压感完整按下/抬起周期；增益码对应 RAW 亮度单调上升；编译通过（`make modules`） |
+| 更早提交（已在 `45b509e5b` 之前） | 四路相机 RAW 采集、音频 VA DMIC 拓扑 | 真机验证：四路 `CAPTURE_OK`、s5kgd2sp03 清晰出图；`verify_audio.sh` 全通过（播放/双路录音） |
 
 `5d8d7812f` 尚未随完整镜像刷入设备；设备当前运行 `7.3.0-g45b509e5bd0f`。
 构建仓库 `meizu-m2381-build` 的 `kernel.lock` 指向 `5d8d7812f`，但其 `dist/`
