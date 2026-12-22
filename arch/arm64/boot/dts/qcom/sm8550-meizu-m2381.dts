@@ -1179,13 +1179,11 @@
 
 &usb_1 {
 
-	/* Host has no Type-C role provider in mainline; force gadget role
-	 * (the proven 2026-12-18 log shows dwc3_qcom probed with dr_mode=2). */
-	dr_mode = "peripheral";
+	/* USB Type-C dual-role: in OTG mode dwc3 registers its role switch and
+	 * UCSI (PMIC GLINK) switches host/device following the CC pins. Keep
+	 * the inherited "usb-role-switch" property so UCSI can bind to it. */
+	dr_mode = "otg";
 	usb-psy-name = "qcom-battmgr-usb";
-	/* No USB role switch is registered in peripheral-only mode; clear the
-	 * property so UCSI does not defer forever waiting for the dwc3 role switch. */
-	/delete-property/ usb-role-switch;
 
 	status = "okay";
 };
