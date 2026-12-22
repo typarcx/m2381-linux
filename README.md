@@ -172,8 +172,27 @@ A/B 槽由开机 `qbootctl -m a` 服务标记成功。以上策略/服务属设�
 或构建仓库版本化。旧版本（`45b509e5b`、`12bae2bfd`、`165ac2f68`）仅作回滚参考。
 
 蜂窝数据依赖用户态 ModemManager（含 SIM identifier reprobe 补丁）与
-`/usr/local/bin/m2381-data-connect.sh` 自动拨号，这些属于设备上的 rootfs/运行环境，
-当前未在内核仓库或构建仓库中版本化，需单独部署。
+`/usr/local/bin/m2381-modem-online`、`/usr/local/bin/m2381-data-connect.sh` 自动拨号，
+这些属于设备上的 rootfs/运行环境，当前未在内核仓库或构建仓库中版本化，需单独部署。
+
+无 SIM / 热插卡方案（设备侧，2026-12-22 定稿）：
+- `modem-online`：remoteproc 状态节点缺失/不可写、modem 60 s 未进入 online、或在位 SIM
+  provisioning 60 s 未 ready → `exit 1`（真实故障）；双槽均无 `Card state: 'present'`
+  （空卡槽/无 ATR）→ `exit 0` 并记录 `no usable USIM ... skipping provisioning`。按在位槽位
+  分别激活主/副 provisioning 会话，同时支持单卡（仅槽 1 或仅槽 2）和双卡；全部 qmicli 调用
+  带 `timeout 15` 与总时长上限，失败时输出卡状态便于排查；成功写 `/run/modem-provisioned` 标记。
+- `modem-data`：仅当 ModemManager 报 `state=failed` 且 `failed reason=sim-missing`（无可用 SIM）
+  时 `exit 0` 跳过拨号；无 modem 对象、其他异常状态、bearer/地址获取失败 → `exit 1`。
+  `mmcli` 输出带 ANSI 颜色，解析前先剥离颜色码。
+- `sim-watch.service`（事件驱动）：监听 `path_namespace=/org/freedesktop/ModemManager1` 的
+  D-Bus 信号（StateChanged / Sim / State 等属性变化），插卡且无 provisioning 标记时自动重跑
+  `modem-online` + `modem-data`（60 s 冷却 + flock 防重入）；拔卡时清除 `/run/modem-provisioned`
+  标记，换卡/重新插卡可自动重新 provisioning。
+- `sim-recover.timer` / `sim-recover.service`（兜底）：每 60 s 以 `--check` 调同一检查逻辑，
+  `WakeSystem=false`，不会把设备从 s2idle 唤醒（RTC 20 s 唤醒复测 `success=4 fail=0` 验证）。
+- 验证：无卡时 `modem-online` / `modem-data` / `gnss` / `sim-watch` / `sim-recover.timer` 均 active，
+  `systemctl --failed` 为 0 个单元；用 PATH 桩验证了“插卡→自动恢复”“已有标记→跳过”“拔卡→清标记”，
+  并用 dbus-send 注入 ModemManager 信号验证事件链路端到端触发。
 
 ### 整机硬件状态矩阵（真机实检，2026-12-22）
 
