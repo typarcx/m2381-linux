@@ -172,11 +172,11 @@ A/B 槽由开机 `qbootctl -m a` 服务标记成功。以上策略/服务属设�
 或构建仓库版本化。旧版本（`45b509e5b`、`12bae2bfd`、`165ac2f68`）仅作回滚参考。
 
 蜂窝数据依赖用户态 ModemManager（含 SIM identifier reprobe 补丁）与
-`/usr/local/bin/m2381-modem-online`、`/usr/local/bin/m2381-data-connect.sh` 自动拨号，
+`/usr/local/bin/modem-bringup`、`/usr/local/bin/modem-data` 自动拨号，
 这些属于设备上的 rootfs/运行环境，当前未在内核仓库或构建仓库中版本化，需单独部署。
 
 无 SIM / 热插卡方案（设备侧，2026-12-22 定稿）：
-- `modem-online`：remoteproc 状态节点缺失/不可写、modem 60 s 未进入 online、或在位 SIM
+- `modem-bringup`：remoteproc 状态节点缺失/不可写、modem 60 s 未进入 online、或在位 SIM
   provisioning 60 s 未 ready → `exit 1`（真实故障）；双槽均无 `Card state: 'present'`
   （空卡槽/无 ATR）→ `exit 0` 并记录 `no usable USIM ... skipping provisioning`。按在位槽位
   分别激活主/副 provisioning 会话，同时支持单卡（仅槽 1 或仅槽 2）和双卡；全部 qmicli 调用
@@ -186,13 +186,13 @@ A/B 槽由开机 `qbootctl -m a` 服务标记成功。以上策略/服务属设�
   `mmcli` 输出带 ANSI 颜色，解析前先剥离颜色码。
 - `sim-watch.service`（事件驱动）：监听 `path_namespace=/org/freedesktop/ModemManager1` 的
   D-Bus 信号（StateChanged / Sim / State 等属性变化），插卡且无 provisioning 标记时自动重跑
-  `modem-online` + `modem-data`（60 s 冷却 + flock 防重入）；拔卡时清除 `/run/modem-provisioned`
-  标记，换卡/重新插卡可自动重新 provisioning。触发恢复前会先查 `modem-online.service`
+  `modem-bringup` + `modem-data`（60 s 冷却 + flock 防重入）；拔卡时清除 `/run/modem-provisioned`
+  标记，换卡/重新插卡可自动重新 provisioning。触发恢复前会先查 `modem-bringup.service`
   的 `ActiveState`，若为 `activating`/`reloading`/`deactivating` 则跳过，避免打断正在进行的
-  provisioning（手动 `systemctl restart modem-online` 时不会被二次重启 TERM 掉）。
+  provisioning（手动 `systemctl restart modem-bringup` 时不会被二次重启 TERM 掉）。
 - `sim-recover.timer` / `sim-recover.service`（兜底）：每 60 s 以 `--check` 调同一检查逻辑，
   `WakeSystem=false`，不会把设备从 s2idle 唤醒（RTC 20 s 唤醒复测 `success=4 fail=0` 验证）。
-- 验证：无卡时 `modem-online` / `modem-data` / `gnss` / `sim-watch` / `sim-recover.timer` 均 active，
+- 验证：无卡时 `modem-bringup` / `modem-data` / `gnss` / `sim-watch` / `sim-recover.timer` 均 active，
   `systemctl --failed` 为 0 个单元；用 PATH 桩验证了“插卡→自动恢复”“已有标记→跳过”“拔卡→清标记”，
   并用 dbus-send 注入 ModemManager 信号验证事件链路端到端触发。
 - 真卡双槽热插拔实测：两张真 SIM 插入后全自动完成（17:07:20 `sim-watch` 触发 →
@@ -218,12 +218,24 @@ A/B 槽由开机 `qbootctl -m a` 服务标记成功。以上策略/服务属设�
 - 网络配置：`en.network` + `eth.network` 合并为 `/etc/systemd/network/wired.network`
   （`[Match] Name=en* eth*`，`DHCP=yes`、`DNSSEC=no`）；`networkctl reload` 后 `usb0` 仍为
   `10.42.0.1/24`，接口列表未变。
-- 冷启动修复：`modem-online` 原先无条件 `echo stop > remoteproc0/state`，开机时 remoteproc 尚非
+- 冷启动修复：`modem-bringup` 原先无条件 `echo stop > remoteproc0/state`，开机时 remoteproc 尚非
   `running` 会写失败（`failed to stop modem remoteproc`），导致首次启动失败、`gnss` 依赖失败；
   现仅当 state 为 `running` 时才 stop，否则直接 start。`sim-watch` 恢复流程由 `try-restart gnss`
-  改为 `restart gnss`。重启复测：冷启动 `modem-online` 一次成功（`SIM present` →
+  改为 `restart gnss`。重启复测：冷启动 `modem-bringup` 一次成功（`SIM present` →
   `USIM provisioning ready` → `Finished`），`modem-data` 拨号 `qmapmux0.0` `10.10.42.13`，
   `gnss` active 并持续输出 `[fix]`，ping 0% 丢包、`generate_204` HTTP 204、`systemctl --failed` 为 0。
+
+- **modem 改名与 `modem.target` 一键入口（2026-12-23）**：`modem-online.service` → `modem-bringup.service`，
+  脚本 `/usr/local/bin/m2381-modem-online` → `modem-bringup`、`m2381-data-connect.sh` → `modem-data`、
+  `m2381-sim-watch` → `sim-watch`（单元名与脚本名一一对应，日志前缀同步）；同步改 `gnss.service`、
+  `modem-data.service`、`sim-watch.service`、`sim-recover.service` 的依赖与 ExecStart，
+  `ModemManager.service.d/10-modem-online.conf` → `10-modem-bringup.conf`，`sim-watch` 内部 ActiveState 检查与
+  restart 目标。新增 `modem.target`（`Wants/After=modem-bringup modem-data gnss sim-watch`），并给这 4 个单元
+  加 `PartOf=modem.target`，使 `systemctl restart modem.target` 真正一键重跑整套（bring-up → 拨号/GNSS → 热插卡监听）。
+  `sim-recover.timer` 仍由 `timers.target` 独立管理（不被 target 重启重置）。实测：仅 `Wants` 无 `PartOf` 时
+  restart target 只重跑 bringup、data/gnss/sim-watch 时间戳不变且 GNSS 静默；补 `PartOf` 并纳入 gnss 后 4 个单元
+  全部同步重启，拨号 `qmapmux2.0`、ping 0% 丢包、`generate_204` HTTP 204、gnss 出 fix、`systemctl --failed` 为 0；
+  RTC 20 s s2idle 复测 `success=1 fail=0`、背光 4095。旧单元与脚本备份在设备 `/root/tools/unit-backup/`。
 
 ### 整机硬件状态矩阵（真机实检，2026-12-22）
 
