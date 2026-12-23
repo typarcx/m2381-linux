@@ -218,7 +218,7 @@ A/B 槽由开机 `qbootctl -m a` 服务标记成功。以上策略/服务属设�
 - 网络配置：`en.network` + `eth.network` 合并为 `/etc/systemd/network/wired.network`
   （`[Match] Name=en* eth*`，`DHCP=yes`、`DNSSEC=no`）；`networkctl reload` 后 `usb0` 仍为
   `10.42.0.1/24`，接口列表未变。
-- 冷启动修复：`modem-bringup` 原先无条件 `echo stop > remoteproc0/state`，开机时 remoteproc 尚非
+- 冷启动修复：原 `modem-online`（现 `modem-bringup`）无条件 `echo stop > remoteproc0/state`，开机时 remoteproc 尚非
   `running` 会写失败（`failed to stop modem remoteproc`），导致首次启动失败、`gnss` 依赖失败；
   现仅当 state 为 `running` 时才 stop，否则直接 start。`sim-watch` 恢复流程由 `try-restart gnss`
   改为 `restart gnss`。重启复测：冷启动 `modem-bringup` 一次成功（`SIM present` →
