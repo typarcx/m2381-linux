@@ -237,6 +237,28 @@ A/B 槽由开机 `qbootctl -m a` 服务标记成功。以上策略/服务属设�
   全部同步重启，拨号 `qmapmux2.0`、ping 0% 丢包、`generate_204` HTTP 204、gnss 出 fix、`systemctl --failed` 为 0；
   RTC 20 s s2idle 复测 `success=1 fail=0`、背光 4095。旧单元与脚本备份在设备 `/root/tools/unit-backup/`。
 
+- **网络判据与启动耗时（2026-12-23）**：`ping 223.5.5.5`（阿里公共 DNS 的 IP，直接 ping IP 不经 DNS）
+  0% packet loss 仅验证 IP 层/默认路由与 QMI+IPA 数据面到该地址可达，不覆盖域名解析或 HTTP 业务；
+  `curl http://connect.rom.miui.com/generate_204` 返回 HTTP 204（No Content、空响应体）表示 DNS+TCP+HTTP
+  全链成功且无门户劫持/重定向（劫持通常返回 200/302 登录页）。两者组合为蜂窝「真通」的最小充分判据。
+  冷启动实测：`basic.target` ~2.1 s、SSH 可用 ~2.9 s、`graphical.target` ~45.08 s；有卡时
+  `modem-bringup` 13.5 s、`modem-data` 20.8 s 与 UI 并行、不在启动关键路径；无卡走快速跳过分支
+  约 8–10 s 且 `systemctl --failed` 为 0，不拖慢冷启动也不产生失败告警。
+
+- **插卡自动恢复高精度计时与兜底周期评估（2026-12-23 16:37–16:43 UTC）**：0.2 s 轮询实测双卡热插拔——
+  物理插卡 `08:39:05.853` → modem `failed→disabled` `08:39:25.376` / QMI 首报 `Card state: 'present'`
+  `08:39:25.853`（约 20 s modem/固件侧 SIM 检测延迟）→ `sim-watch` D-Bus 主路径 `08:39:27.435` 触发
+  （QMI 检出后 +1.58 s）→ `modem-bringup` `SIM present in slot(s): 1 2` `08:39:37.681`（+11.83 s）→
+  `USIM provisioning ready` `08:39:42.963`（+17.11 s）→ `modem-data done` / `qmapmux2.0` Link UP、
+  DNS/默认路由就绪 `08:39:51.786`（QMI 检出后 +25.93 s，物理插卡起 ~45.9 s），gnss 出 fix、
+  ping 0% 丢包、HTTP 204、`systemctl --failed` 为 0；拔卡→清 `/run/modem-provisioned`
+  `08:38:32.118`→`08:39:00.716`（~28.6 s）。拆账：~20 s modem 检测（用户态不可压缩）+
+  1.6 s D-Bus + 15.5 s bring-up + 8.8 s 拨号；实测 `qmicli --uim-get-card-status` 单次 13–30 ms（均 ~24 ms）。
+  **结论：`sim-recover.timer` 保持 `OnUnitActiveSec=60s`、`AccuracySec=10s`、`WakeSystem=false` 不变**：
+  12-22 至今 82 次 timer 触发中，所有真实恢复均由 D-Bus 主路径完成，缩到 10 s 对典型场景零收益
+  （1.6 s 事件驱动已远快于 10 s 轮询），反而增加清醒时每 10 s 一次 qmicli 常驻开销，且需联动
+  `OnBootSec` 与 `sim-watch` 内 `MIN_INTERVAL=60`；仅留作日后 D-Bus 漏报时把最坏兜底压到 ≤12 s 的可选加固。
+
 ### 整机硬件状态矩阵（真机实检，2026-12-22）
 
 下表为设备 `7.3.0-g165ac2f6802e` 上的逐项实检结果（37 项；早期项于 `7.3.0-g45b509e5bd0f`、`7.3.0-g12bae2bfda33` 完成）。「已验证」含
