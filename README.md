@@ -11,8 +11,8 @@ Linux kernel source tree for **Meizu 20 (m2381)** — Qualcomm SM8550 (kalama).
 | 设备 | Meizu 20 (`m2381`) |
 | SoC | Qualcomm SM8550 / kalama |
 | 内核版本 | `7.3.0`，基线 `v7.3.0_rc6-r184-4-g143ba7858f82` |
-| 当前 HEAD | `492a246e9`（移除 suspend 调试选项，`m2381_defconfig` 恢复标准配置） |
-| 真机已验证版本 | `7.3.0-g492a246e9c48`（s2idle 短睡+长睡/RTC 闹钟唤醒 / 电源键策略 / Goodix 灭屏手势；A/B 槽成功标记已上线） |
+| 当前 HEAD | `2e763fc46`（启用 `CONFIG_SOFT_WATCHDOG=y`，配合 systemd 看门狗喂狗） |
+| 真机已验证版本 | `7.3.0-g2e763fc465e7`（s2idle 短睡+长睡/RTC 闹钟唤醒 / 电源键策略 / Goodix 灭屏手势 / A/B 槽成功标记 / 软件看门狗；此前 `7.3.0-g492a246e9c48` 同样全项通过） |
 | 设备树 | `arch/arm64/boot/dts/qcom/sm8550-meizu-m2381.dts` |
 | 默认配置 | `arch/arm64/configs/m2381_defconfig`（入库，构建时据此生成 `.config`） |
 | 构建 | `ARCH=arm64 LLVM=1` (LLVM/clang + Kbuild) |
@@ -75,14 +75,12 @@ Linux kernel source tree for **Meizu 20 (m2381)** — Qualcomm SM8550 (kalama).
   slot a 成功，GPT 头尾备份在设备 `gptbak/`），重复复位不会再因重试耗尽落入 fastboot
 - **电源与其他**：`qcom_battmgr`、RPMH TCS 超时回收、充电计数等修复
 
-成熟度：蜂窝数据、压感、相机四路 RAW 采集与曝光/增益控制、音频播放与双路录音、
+成熟度：蜂窝数据、压感、相机完整成像链（RAW → 开源软件 ISP → JPEG，见下文）、音频播放与双路录音、
 显示与触控、蓝牙（配对/连接/profile 协商）、传感器组（SSC 六类）、NFC 读卡、PD 快充、
-USB OTG Host（键盘枚举与按键事件）、Goodix 灭屏双击唤醒均已在真机验证可用；
-suspend/s2idle 短时唤醒（电源键/触摸）与长时待机（RTC 闹钟 15 s / 50 s / 92 s 正常唤醒、无复位）均已验证。
-唯一未闭环的是相机完整成像链——ISP demosaic、3A 闭环与 JPEG/编码需厂商 HAL，
-纯开源栈下仅能取 RAW；此外蓝牙 A2DP 实际出声需用户态音频栈（PipeWire/PulseAudio，
-rootfs 未预装），内核侧链路层已验证。树内仅保留驱动/设备树代码，不含测试脚本、
-诊断脚本与调试转储代码（相关材料已归档到工作区外）。
+USB OTG Host（键盘枚举与按键事件）、Goodix 灭屏双击唤醒、GNSS 真实卫星定位、软件看门狗喂狗
+均已在真机验证可用；suspend/s2idle 短时唤醒（电源键/触摸）与长时待机（RTC 闹钟 15 s / 50 s / 92 s 正常唤醒、无复位）均已验证。
+另外蓝牙 A2DP 实际出声需用户态音频栈（PipeWire/PulseAudio，rootfs 未预装），内核侧链路层已验证。
+树内仅保留驱动/设备树代码，不含测试脚本、诊断脚本与调试转储代码（相关材料已归档到工作区外）。
 
 ---
 
@@ -156,15 +154,16 @@ DTB 应用 DT overlay，要求基础 DTB 提供该符号表以解析 overlay 的
 | `45b509e5b` | IPA IMEM 映射修复（`&ipa { sram = <&ipa_imem>; }`） | 真机验证：蜂窝数据端到端可用，ping 0% 丢包、`curl` HTTP 200、crash=0 |
 | `5d8d7812f` | 压感块读重写 + S5KGD2 数字增益 | 模块级真机验证：压感完整按下/抬起周期；增益码对应 RAW 亮度单调上升；编译通过（`make modules`） |
 | 更早提交（已在 `45b509e5b` 之前） | 四路相机 RAW 采集、音频 VA DMIC 拓扑 | 真机验证：四路 `CAPTURE_OK`、s5kgd2sp03 清晰出图；`verify_audio.sh` 全通过（播放/双路录音） |
+| `2e763fc46` | defconfig 启用 `CONFIG_SOFT_WATCHDOG=y` | 真机 2026-12-23：`7.3.0-g2e763fc465e7`，`/dev/watchdog0` 存在，systemd `Using hardware watchdog /dev/watchdog0: 'Software Watchdog'`、30 s 超时周期喂狗，运行 >3 min 无复位；RTC 20 s s2idle 唤醒 `success=1 fail=0`、uptime 连续 |
 | `492a246e9` | defconfig 移除 `PM_DEBUG` / `PM_TEST_SUSPEND` / `DPM_WATCHDOG`（恢复标准配置） | 真机 2026-12-22：`7.3.0-g492a246e9c48`，`pm_test` / `pm_debug_messages` 节点不存在，`CONFIG_PM_DEBUG is not set`、`CONFIG_PM=y`；短时 s2idle 与普通重启正常；长睡/RTC 唤醒异常随后由设备侧策略修复（见下） |
 | 设备侧（无内核提交） | `m2381-powerkey-policy` 进入 s2idle 前禁用全部 CPU `cpuidle/state1+`、resume 后恢复；`qbootctl` + `slot-mark.service` 开机标记 slot a 成功 | 真机 2026-12-22：`7.3.0-g492a246e9c48`，RTC 闹钟 50 s / 92 s 均 `PM: suspend exit`，`suspend_stats/success=2`、`fail=0`，uptime 连续无复位，唤醒后 state1 `disable=0`、背光 4095；`slot-mark.service` active |
 | `165ac2f68` | defconfig 打开 `PM_DEBUG` / `PM_TEST_SUSPEND` / `DPM_WATCHDOG`；suspend 改用 `s2idle` + 电源键策略 | 真机验证 2026-12-22：`7.3.0-g165ac2f6802e`，`mem_sleep=[s2idle] deep`，`suspend_stats/success=5`、`fail=0`；短按熄屏→s2idle→唤醒背光 4095；手势命令 `0xA6` 下发、双击 `0xCC` 唤醒并 `PM: suspend exit` |
 | 现网 wcn7850 蓝牙栈（内核 `hci_uart`/`btqca` + 固件，无专属 commit） | 蓝牙扫描/配对/连接 | 真机验证 2026-12-22：Xiaomi Buds 4 Pro 配对 + 连接 + `ServicesResolved: yes`，A2DP/HFP/AVRCP/HID profile 全识别，ACL 数据正常、内核无链路错误 |
 | 现网 SSC 传感器栈（用户态 `libssc` + `hexagonrpcd.service`，无专属 commit） | 传感器组（加速度/陀螺/磁力/罗盘/光线/接近） | 真机验证 2026-12-22：`ssccli`/`gyrocli` 六类全部输出连续数据，数值量级正确（重力 9.77 m/s²、地磁约 60 μT）；经 SSC/DSP 读取，内核无 IIO 节点属正常 |
 
-设备当前运行 `7.3.0-g492a246e9c48`（HEAD `492a246e9`），`boot` 已刷入、模块包已
+设备当前运行 `7.3.0-g2e763fc465e7`（HEAD `2e763fc46`），`boot` 已刷入、模块包已
 `pacman -U` 同步；构建仓库 `meizu-m2381-build` 的 `kernel.lock` 已指向
-`492a246e9c4817a2242c81a013bed75d005429f5`，`dist/` 镜像与 `SHA256SUMS.txt` 由同一次构建产生。
+`2e763fc465e7204b91e775879b1e043eef43fde7`，`dist/` 镜像与 `SHA256SUMS.txt` 由同一次构建产生。
 原限制“长时 s2idle（>约 1 分钟）或 RTC 闹钟唤醒会硬复位、多次复位落入 fastboot”已解决：
 长睡根因是 s2idle 下 `cpuidle/state1` power-collapse 丢弃 SPMI/PMIC 唤醒路由，设备侧
 策略在 suspend 期间临时禁用深层 cpuidle 状态后，RTC 闹钟 50 s / 92 s 均正常唤醒且无复位；
@@ -258,6 +257,11 @@ A/B 槽由开机 `qbootctl -m a` 服务标记成功。以上策略/服务属设�
   12-22 至今 82 次 timer 触发中，所有真实恢复均由 D-Bus 主路径完成，缩到 10 s 对典型场景零收益
   （1.6 s 事件驱动已远快于 10 s 轮询），反而增加清醒时每 10 s 一次 qmicli 常驻开销，且需联动
   `OnBootSec` 与 `sim-watch` 内 `MIN_INTERVAL=60`；仅留作日后 D-Bus 漏报时把最坏兜底压到 ≤12 s 的可选加固。
+
+- **三项红色边界闭环（2026-12-23）**：
+  - **看门狗**：`2e763fc46` 在 `m2381_defconfig` 打开 `CONFIG_SOFT_WATCHDOG=y`。APSS 硬件看门狗未由 bootloader/DT 暴露（Gunyah `vWdog-CTL=0`、无 `qcom,wdt`/`arm,smc-wdt`/`gunyah,watchdog` 节点），因此由内核 `softdog` + 设备 `/etc/systemd/system.conf.d/10-watchdog.conf`（`RuntimeWatchdogSec=30s`、`RebootWatchdogSec=2min`）提供可用的 `/dev/watchdog0` 与 PID1 周期喂狗。实测 `7.3.0-g2e763fc465e7` 启动日志 `Using hardware watchdog /dev/watchdog0: 'Software Watchdog'` / `Watchdog running with a hardware timeout of 30s`，运行 >3 min 无意外复位；RTC 20 s s2idle 唤醒 `success=1 fail=0`、uptime 连续，挂起期间 softdog 定时器随内核冻结不误触发。
+  - **GNSS**：高通平台 GNSS 位于 modem 侧，经 QMI LOC over QRTR 提供，无需 `/dev/gnss*`。`gnss.service`（`m2381-gnss`）以 AFW 身份注册 LOC 事件，`--loc-get-operation-mode` 为 `standalone`、`--loc-get-engine-lock` 为 `none`；增强脚本解析 SV_INFO TLV 输出 `[sv] tracked=21..55`，实测真实定位 `lat=22.8516 lon=114.1615`（精度 0/174.375 m，fix status 0/1 随搜星变化），属真实卫星定位而非 GPS 缺失。
+  - **相机完整成像链**：`qcom-camss` + 四颗传感器驱动已绑定，新增 `/usr/local/bin/m2381-cam` 纯开源用户态成像工具：从 `media-ctl` 拓扑自动发现 `s5kgn5sp -> msm_csiphy -> msm_csid -> msm_vfe_rdi -> /dev/videoN`（CCI 地址跨启动会变，不再硬编码），`v4l2-ctl` 采 4080×3060 `pGAA` 10-bit packed Bayer（15.6 MB/帧），Python+numpy 解包 + 双线性去马赛克 + 黑电平/灰世界 AWB + gamma + Pillow JPEG。真机产出真实彩色 JPEG（窗口/物体清晰可辨），不依赖厂商 HAL；无硬件 3A/ISP 的精细色彩矩阵，属软件 ISP 闭环。
 
 ### 整机硬件状态矩阵（真机实检，2026-12-22）
 
