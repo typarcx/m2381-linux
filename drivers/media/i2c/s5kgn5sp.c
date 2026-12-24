@@ -63,6 +63,16 @@
 #define S5KGN5SP_ANALOG_GAIN_MAX	16384
 #define S5KGN5SP_ANALOG_GAIN_STEP	32
 
+/* Vendor sensor module (shinetech_s5kgn5sp) declares the per-channel
+ * digital gain registers; the analog 0x0204 write alone stops having any
+ * effect past ~2x on hardware (same A/B as s5kgd2sp03). Keep analog at 1x
+ * and apply the V4L2 gain code digitally: power-on default 0x0100 = 1x,
+ * V4L2 code 1024 = 1x, hence value = code / 4. */
+#define S5KGN5SP_REG_DGAIN_GR		CCI_REG16(0x020e)
+#define S5KGN5SP_REG_DGAIN_R		CCI_REG16(0x0210)
+#define S5KGN5SP_REG_DGAIN_B		CCI_REG16(0x0212)
+#define S5KGN5SP_REG_DGAIN_GB		CCI_REG16(0x0214)
+
 #define S5KGN5SP_REG_VTS		CCI_REG16(0x0340)
 #define S5KGN5SP_VTS_MAX		0xffff
 #define S5KGN5SP_REG_HTS		CCI_REG16(0x0342)
@@ -2193,10 +2203,26 @@ static int s5kgn5sp_set_ctrl(struct v4l2_ctrl *ctrl)
 		ret = cci_write(s5kgn5sp->regmap, S5KGN5SP_REG_EXPOSURE,
 				ctrl->val, NULL);
 		break;
-	case V4L2_CID_ANALOGUE_GAIN:
+	case V4L2_CID_ANALOGUE_GAIN: {
+		unsigned int again = ctrl->val < 1024 ? ctrl->val : 1024;
+		unsigned int dgain = ctrl->val / 4;
+
 		ret = cci_write(s5kgn5sp->regmap, S5KGN5SP_REG_ANALOG_GAIN,
-				ctrl->val, NULL);
+				again, NULL);
+		if (!ret)
+			ret = cci_write(s5kgn5sp->regmap, S5KGN5SP_REG_DGAIN_GR,
+					dgain, NULL);
+		if (!ret)
+			ret = cci_write(s5kgn5sp->regmap, S5KGN5SP_REG_DGAIN_R,
+					dgain, NULL);
+		if (!ret)
+			ret = cci_write(s5kgn5sp->regmap, S5KGN5SP_REG_DGAIN_B,
+					dgain, NULL);
+		if (!ret)
+			ret = cci_write(s5kgn5sp->regmap, S5KGN5SP_REG_DGAIN_GB,
+					dgain, NULL);
 		break;
+	}
 	case V4L2_CID_VBLANK:
 		ret = cci_write(s5kgn5sp->regmap, S5KGN5SP_REG_VTS,
 				ctrl->val + mode->height, NULL);
